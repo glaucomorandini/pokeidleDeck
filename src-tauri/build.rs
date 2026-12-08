@@ -25,6 +25,8 @@ fn main() {
         "account_click",
         "restock_get",
         "restock_set",
+        "autohunt_get",
+        "autohunt_set",
         "account_eval",
         "account_report",
         "hunt_wishlist",

@@ -53,18 +53,29 @@ na primeira vez e a mantém atualizada; o código dela não vem com o deck.
 
 ### Auto hunt
 
-No menu de cada conta (ou no chip **Auto hunt** do cabeçalho), **Auto hunt nesta conta** leva a conta sozinha
-para a melhor hunt por XP/h do pokémon, pelo ranking da /hunt. Ligar o auto hunt liga a /hunt junto.
+O chip **Auto hunt** do cabeçalho (ou **Auto hunt…** no menu de cada conta) abre o painel da conta. Lá você liga o
+auto hunt, escolhe o objetivo e vê as melhores hunts agora. Ligado, ele leva a conta sozinha para a melhor hunt do
+objetivo, pelos números da /hunt. Ligar o auto hunt liga a /hunt junto.
 
-- A cada 5 minutos ele refaz o ranking. Só entram as hunts liberadas para a conta em que o pokémon mata.
-- Troca sempre que a melhor rende mais que a atual (trocar não custa XP), ou quando a hunt atual não está no
-  ranking. Num empate, fica.
+| Objetivo | Escolhe |
+|---|---|
+| XP/h | a de mais XP/h do pokémon |
+| Ouro/h | a de mais ouro/h pelos abates |
+| Shiny/h | a de mais shiny/h, com a bola e os boosts de agora |
+| Bestiário | um tipo; foco **mais rápido** (abates/h do tipo, sem contar espécies que já têm 100 mil abates) ou **XP/h** (a de mais XP entre as hunts cujo pokémon principal é do tipo) |
+| Top Catch | só as espécies que faltam na semana (a lista vem do jogo); foco **espécies novas/h** ou **XP/h** entre as hunts com espécie nova |
+
+- A cada 5 minutos (ou 1, 10, 15, no painel) ele refaz o ranking. Só entram as hunts liberadas em que o pokémon
+  mata. Trocar de objetivo refaz o ranking na hora.
+- Troca sempre que a melhor rende mais que a atual (trocar não custa XP), ou quando a hunt atual não serve para o
+  objetivo. Num empate, fica.
 - A troca é a mesma do Mapa do jogo, direto de uma hunt para a outra: sem passar pelo Centro e sem desistir (que
   custa XP). Ela só sai quando o próprio jogo deixa: 3 s sem tomar nem dar dano e passada a espera depois de
   entrar numa área. Se o jogo recusar, ele espera o que o jogo pedir e tenta de novo.
 - Só age com a conta caçando numa hunt comum. Centro, Safari, Torre, arena de boss, Místico e Casa ficam como
   estão; a volta depois de morrer é com o "Voltar à hunt ao morrer/reset" do jogo.
-- O intervalo fica no `deck.json` (`autoHunt.checkMinutes` de cada conta).
+- Shiny/h e Top Catch dependem da automação de bola do jogo (Throw Nonstop ou Throw until Catch). No Top Catch,
+  ele pede ao jogo a lista da semana no máximo uma vez por checagem, o mesmo pedido do painel do jogo.
 
 Os [termos do jogo](https://pokeidle.io/terms) (seção 5, "Automação") permitem automação que siga as regras de
 quem joga na mão, sem explorar falhas, burlar limites ou sobrecarregar o servidor. Mesmo assim, a decisão final

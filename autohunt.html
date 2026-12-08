@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Auto hunt</title>
+    <link rel="stylesheet" href="/src/style.css" />
+    <script type="module" src="/src/autohunt.ts" defer></script>
+  </head>
+  <body class="dialog">
+    <main>
+      <section class="banner" id="banner">
+        <button type="button" class="switch big" role="switch" id="on" aria-label="Auto hunt ligado nesta conta"></button>
+        <div class="banner-text">
+          <strong id="banner-title">Auto hunt desligado</strong>
+          <span id="state"></span>
+        </div>
+      </section>
+
+      <section class="item" aria-labelledby="goal-title">
+        <div class="item-head">
+          <strong id="goal-title">Objetivo</strong>
+        </div>
+        <div class="goals" role="group" aria-labelledby="goal-title">
+          <button type="button" data-goal="xp" aria-pressed="false">XP/h<small>do pokémon</small></button>
+          <button type="button" data-goal="gold" aria-pressed="false">Ouro/h<small>dos abates</small></button>
+          <button type="button" data-goal="shiny" aria-pressed="false">Shiny/h<small>com a bola</small></button>
+          <button type="button" data-goal="bestiary" aria-pressed="false">Bestiário<small>dano por tipo</small></button>
+          <button type="button" data-goal="topCatch" aria-pressed="false">Top Catch<small>espécies da semana</small></button>
+        </div>
+        <div class="row" id="bestiary-options">
+          <label>Tipo <select id="bestiary-type"></select></label>
+          <label>Foco
+            <select id="bestiary-focus">
+              <option value="kills">Mais rápido (abates/h do tipo)</option>
+              <option value="xp">XP/h (entre as hunts do tipo)</option>
+            </select>
+          </label>
+        </div>
+        <div class="row" id="topcatch-options">
+          <label>Foco
+            <select id="topcatch-focus">
+              <option value="species">Mais espécies novas por hora</option>
+              <option value="xp">XP/h (entre as hunts com espécie nova)</option>
+            </select>
+          </label>
+        </div>
+        <p class="info" id="goal-info"></p>
+        <div class="row">
+          <label>Refazer o ranking a cada
+            <select id="check">
+              <option value="1">1 min</option>
+              <option value="5">5 min</option>
+              <option value="10">10 min</option>
+              <option value="15">15 min</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <section class="item" aria-labelledby="ranking-title">
+        <div class="item-head">
+          <strong id="ranking-title">Melhores hunts agora</strong>
+          <span class="spacer"></span>
+          <span class="hint" id="ranking-hint"></span>
+        </div>
+        <table class="ranking">
+          <thead>
+            <tr><th>Hunt</th><th class="num" id="metric-head">XP/h</th><th class="num" id="xp-head">XP/h</th></tr>
+          </thead>
+          <tbody id="ranking"></tbody>
+        </table>
+      </section>
+
+      <section aria-labelledby="log-title">
+        <div class="log-head">
+          <strong id="log-title">Registro</strong>
+        </div>
+        <pre id="log" class="full"></pre>
+      </section>
+
+      <p class="info">
+        Os números de cada hunt são os da extensão /hunt. A troca é a mesma do Mapa do jogo, direto de uma hunt para a outra,
+        sem passar pelo Centro e sem desistir, e só sai quando o jogo deixa: 3 s sem tomar nem dar dano e passada a espera
+        depois de entrar numa área. Só troca quem está caçando numa hunt comum.
+      </p>
+    </main>
+  </body>
+</html>

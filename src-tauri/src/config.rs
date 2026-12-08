@@ -235,25 +235,65 @@ impl RestockConfig {
     }
 }
 
-/// O auto hunt de uma conta, no formato que o `autohunt.js` lê em `configure`: leva a conta para a melhor hunt
-/// por XP/h do ranking da extensão /hunt sempre que ela rende mais que a atual (trocar não custa XP).
+/// Os objetivos do auto hunt (o `goal` que o `autohunt.js` entende).
+pub const AUTO_HUNT_GOALS: [&str; 5] = ["xp", "gold", "shiny", "bestiary", "topCatch"];
+/// Os tipos do Bestiário do jogo (`TIPOS_BESTIARIO`, os mesmos do dia sazonal).
+pub const BESTIARY_TYPES: [&str; 18] = [
+    "NORMAL", "FIRE", "WATER", "GRASS", "ELECTRIC", "ICE", "FIGHTING", "POISON", "GROUND", "FLYING", "PSYCHIC", "BUG",
+    "ROCK", "GHOST", "DRAGON", "DARK", "STEEL", "FAIRY",
+];
+
+/// O auto hunt de uma conta, no formato que o `autohunt.js` lê em `configure`: leva a conta para a melhor hunt do
+/// objetivo escolhido (pelo ranking da extensão /hunt) sempre que ela rende mais que a atual (trocar não custa XP).
+///
+/// Objetivo e focos ficam em texto, conferidos em `normalized`: um valor estranho num deck.json editado à mão vira o
+/// padrão, em vez de fazer o arquivo inteiro deixar de abrir (e o deck voltar sem as contas).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AutoHuntConfig {
     pub on: bool,
+    /// xp, gold, shiny, bestiary ou topCatch.
+    pub goal: String,
+    /// O tipo do Bestiário a completar (NORMAL, FIRE…).
+    pub bestiary_type: String,
+    /// kills (abates/h do tipo) ou xp (a de mais XP/h entre as hunts do tipo).
+    pub bestiary_focus: String,
+    /// species (espécies novas/h) ou xp (a de mais XP/h entre as que têm espécie nova).
+    pub top_catch_focus: String,
     /// De quanto em quanto tempo o ranking é refeito.
     pub check_minutes: u32,
 }
 
 impl Default for AutoHuntConfig {
     fn default() -> Self {
-        Self { on: false, check_minutes: 5 }
+        Self {
+            on: false,
+            goal: "xp".into(),
+            bestiary_type: "NORMAL".into(),
+            bestiary_focus: "kills".into(),
+            top_catch_focus: "species".into(),
+            check_minutes: 5,
+        }
     }
 }
 
 impl AutoHuntConfig {
-    /// O que veio de um deck.json editado à mão, dentro dos limites (os mesmos do `autohunt.js`).
+    /// O que veio do painel ou de um deck.json editado à mão, dentro do que o `autohunt.js` entende.
     pub fn normalized(mut self) -> Self {
+        let fallback = Self::default();
+        if !AUTO_HUNT_GOALS.contains(&self.goal.as_str()) {
+            self.goal = fallback.goal;
+        }
+        self.bestiary_type = self.bestiary_type.to_uppercase();
+        if !BESTIARY_TYPES.contains(&self.bestiary_type.as_str()) {
+            self.bestiary_type = fallback.bestiary_type;
+        }
+        if self.bestiary_focus != "xp" {
+            self.bestiary_focus = fallback.bestiary_focus;
+        }
+        if self.top_catch_focus != "xp" {
+            self.top_catch_focus = fallback.top_catch_focus;
+        }
         self.check_minutes = self.check_minutes.clamp(1, 60);
         self
     }
@@ -561,11 +601,24 @@ mod tests {
     #[test]
     fn auto_hunt_serializes_like_autohunt_js_expects() {
         let json = serde_json::to_value(AutoHuntConfig::default()).unwrap();
-        assert_eq!(json, serde_json::json!({ "on": false, "checkMinutes": 5 }));
-        let wild: AutoHuntConfig = serde_json::from_str(r#"{"on":true,"marginPct":0.01,"checkMinutes":900}"#).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "on": false, "goal": "xp", "bestiaryType": "NORMAL", "bestiaryFocus": "kills",
+                "topCatchFocus": "species", "checkMinutes": 5
+            })
+        );
+        let wild: AutoHuntConfig = serde_json::from_str(
+            r#"{"on":true,"marginPct":0.01,"checkMinutes":900,"goal":"???","bestiaryType":"fire","bestiaryFocus":"x"}"#,
+        )
+        .unwrap();
         let fixed = wild.normalized();
         assert!(fixed.on);
         assert_eq!(fixed.check_minutes, 60);
+        assert_eq!((fixed.goal.as_str(), fixed.bestiary_type.as_str()), ("xp", "FIRE"));
+        assert_eq!((fixed.bestiary_focus.as_str(), fixed.top_catch_focus.as_str()), ("kills", "species"));
+        let top: AutoHuntConfig = serde_json::from_str(r#"{"goal":"topCatch","topCatchFocus":"xp"}"#).unwrap();
+        assert_eq!((top.clone().normalized().goal.as_str(), top.normalized().top_catch_focus.as_str()), ("topCatch", "xp"));
     }
 
     #[test]

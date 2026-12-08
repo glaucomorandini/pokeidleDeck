@@ -40,6 +40,7 @@ type AutoHunt = {
   on: boolean;
   state: "off" | "waiting" | "away" | "hunting" | "switching" | "error";
   reason: string;
+  goalLabel?: string;
   checkMinutes: number | null;
   current?: HuntBrief | null;
   best?: HuntBrief | null;
@@ -144,17 +145,17 @@ function autoHuntState(pane: Pane): { className: string; label: string; title: s
     return {
       className: "",
       label: "Auto hunt",
-      title: "Auto hunt desligado: clique para ligar. Leva a conta para a melhor hunt por XP/h da extensão /hunt sempre que ela rende mais que a atual (confere a cada 5 min, só troca quando o jogo deixa e nunca desiste da hunt)",
+      title: "Auto hunt desligado: clique para abrir o painel. Leva a conta para a melhor hunt do objetivo (XP/h, ouro/h, shiny/h, Bestiário ou Top Catch) pelo ranking da extensão /hunt, só troca quando o jogo deixa e nunca desiste da hunt",
     };
   }
   const a = reports.get(pane.id)?.autoHunt;
-  if (!a?.configured || !a.on) return { className: "waiting", label: "Auto hunt", title: "Auto hunt ligado: esperando a página do jogo (clique para desligar)" };
+  if (!a?.configured || !a.on) return { className: "waiting", label: "Auto hunt", title: "Auto hunt ligado: esperando a página do jogo (clique para abrir o painel)" };
   const xp = (h: HuntBrief | null | undefined) => (h ? `${h.name}${h.xpH ? ` · ${compact.format(h.xpH)} XP/h` : ""}` : "—");
   const gain = (n: number | null | undefined) => (n == null ? "" : ` (${n >= 0 ? "+" : ""}${n.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%)`);
   const left = a.nextCheckAt != null ? Math.max(0, Math.round((a.nextCheckAt - Date.now()) / 1000)) : null;
   const next = left != null ? `\nPróxima checagem em ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` : "";
   const last = a.log.length ? `\n\n${a.log.slice(-3).join("\n")}` : "";
-  const title = `Auto hunt ligado (clique para desligar)\n${a.reason}\nAtual: ${xp(a.current)}\nMelhor: ${xp(a.best)}${gain(a.gainPct)}${next}${last}`;
+  const title = `Auto hunt ligado${a.goalLabel ? ` · ${a.goalLabel}` : ""} (clique para abrir o painel)\n${a.reason}\nAtual: ${xp(a.current)}\nMelhor: ${xp(a.best)}${gain(a.gainPct)}${next}${last}`;
   switch (a.state) {
     case "hunting":
       return { className: "on", label: "Auto hunt", title };
@@ -271,7 +272,7 @@ function renderHeader(v: DeckView, pane: Pane, r: Rect): HTMLElement {
       chips.append(chip);
     }
     const hunt = autoHuntState(pane);
-    const target = actionButton(icons.target, hunt.title, () => action(`acc:autohunt:${pane.id}`), `chip ${hunt.className} ${narrow ? "icon-only" : ""}`);
+    const target = actionButton(icons.target, hunt.title, () => action(`acc:autohuntpanel:${pane.id}`), `chip ${hunt.className} ${narrow ? "icon-only" : ""}`);
     if (!narrow) target.append(hunt.label);
     chips.append(target);
     const restock = restockState(pane);

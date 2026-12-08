@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "autohunt",
+  "description": "O painel do auto hunt de cada conta",
+  "windows": ["autohunt-*"],
+  "permissions": ["core:default", "allow-autohunt-get", "allow-autohunt-set"]
+}

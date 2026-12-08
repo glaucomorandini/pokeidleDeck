@@ -1536,3 +1536,65 @@ body.central {
 }
 
 .linux :is(#memory, #lives, #lives-status, #kick, #bottom .divider) { display: none; }
+
+/* Painel do auto hunt. */
+.goals {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+.goals button {
+  height: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 4px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--chip);
+  color: var(--soft);
+  font-weight: 600;
+}
+.goals button small {
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 400;
+}
+.goals button[aria-pressed="true"],
+.goals button[aria-pressed="true"]:hover {
+  background: var(--active);
+  border-color: var(--active);
+  color: var(--text);
+}
+.goals button[aria-pressed="true"] small {
+  color: var(--soft);
+}
+.ranking {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.ranking th {
+  padding: 4px 6px;
+  color: var(--faint);
+  font-weight: 500;
+  text-align: left;
+}
+.ranking td {
+  padding: 6px;
+  border-top: 1px solid var(--border);
+  color: var(--soft);
+}
+.ranking .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.ranking tr.current td {
+  color: var(--ok);
+  font-weight: 600;
+}
+.ranking td.empty {
+  color: var(--faint);
+  text-align: center;
+}

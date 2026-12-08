@@ -254,9 +254,37 @@ async fn switch_layouts(app: &AppHandle) -> Result<(), String> {
             }
         }
     }
-    if failures.is_empty() {
-        Ok(())
-    } else {
-        Err(format!("{} stale sizes:\n{}", failures.len(), failures.join("\n")))
+    if !failures.is_empty() {
+        return Err(format!("{} stale sizes:\n{}", failures.len(), failures.join("\n")));
     }
+    auto_hunt_panel(app).await
+}
+
+/// O painel do auto hunt abre pelo menu da conta, lê a própria conta e grava o objetivo clicado.
+async fn auto_hunt_panel(app: &AppHandle) -> Result<(), String> {
+    let id = app.state::<Deck>().accounts().first().ok_or("no accounts")?.id;
+    main_thread(app, move |app| crate::menus::dispatch(app, &format!("acc:autohuntpanel:{id}"))).await?;
+    let label = format!("autohunt-{}", id.simple());
+    let mut title = String::new();
+    for _ in 0..50 {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let Some(view) = app.get_webview(&label) else { continue };
+        title = webkit::call_async(&view, "return document.title", Duration::from_secs(5)).await.unwrap_or_default();
+        if title.contains("Auto hunt ·") {
+            break;
+        }
+    }
+    if !title.contains("Auto hunt ·") {
+        return Err(format!("auto hunt panel did not load its account (title {title:?})"));
+    }
+    let view = app.get_webview(&label).ok_or("auto hunt panel closed")?;
+    webkit::call_async(&view, "document.querySelector('[data-goal=gold]').click(); return true", Duration::from_secs(5)).await?;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let goal = app.state::<Deck>().read(|c| c.accounts.iter().find(|a| a.id == id).map(|a| a.auto_hunt.goal.clone()));
+    if goal.as_deref() != Some("gold") {
+        return Err(format!("clicking Ouro/h did not save the goal ({goal:?})"));
+    }
+    let _ = view.window().close();
+    println!("[selftest] auto hunt panel OK");
+    Ok(())
 }

@@ -2,7 +2,7 @@
 
 use crate::{
     accounts,
-    config::RestockConfig,
+    config::{AutoHuntConfig, RestockConfig},
     deck::{self, Deck},
     webkit,
 };
@@ -275,6 +275,16 @@ pub fn on_report(app: &AppHandle, id: Uuid, report: &serde_json::Value) {
     if open {
         let _ = app.emit_to(label.as_str(), "restock-status", &report["restock"]);
     }
+    // O mesmo para o painel do auto hunt: o ranking e as tabelas só vêm com ele aberto.
+    let label = auto_hunt_label(id);
+    let open = app.get_webview_window(&label).is_some();
+    if report["autoHunt"].is_object() && report["autoHunt"]["detail"].as_bool() != Some(open) {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move { push_auto_hunt_detail(&app, id, open).await });
+    }
+    if open {
+        let _ = app.emit_to(label.as_str(), "autohunt-status", &report["autoHunt"]);
+    }
 }
 
 /// O carrinho do cabeçalho: abre a recompra da conta (aberta de novo, só vem para a frente).
@@ -350,10 +360,30 @@ if (!D) return { erro: 'a página não tem o __deckAutoHunt' };
 if (!P.calculo) return { erro: 'a extensão /hunt não está na página (ligue "Onde caçar")' };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 for (let i = 0; i < 60 && !P.calculo.pronto(); i++) await wait(1000);
+let species = null;
+if (P.on) P.on('welcome', (m) => {
+  const count = {}, examples = [];
+  for (const h of m.hunts || []) {
+    const n = (h.especies || []).length;
+    count[n] = (count[n] || 0) + 1;
+    if (n > 1 && examples.length < 8) examples.push(h.slug + ': ' + h.especies.map((e) => (e.nome || e.pokeId) + ' (' + e.pontos + ')').join(', '));
+  }
+  species = { huntsPorNumeroDeEspecies: count, exemplos: examples };
+});
+const brief = (d) => d && { decision: d.decision, reason: d.reason, current: d.current && d.current.name, top: (d.top || []).slice(0, 3).map((h) => h.name + ' = ' + Math.round((h.value || 0) * 1000) / 1000) };
+const run = async (override) => { try { return brief(await D.evaluate(override)); } catch (e) { return { erro: String((e && e.message) || e) }; } };
 let decision;
 try { decision = await D.evaluate(); } catch (e) { decision = { erro: String((e && e.message) || e) }; }
+const goals = {
+  xp: await run({ goal: 'xp' }),
+  gold: await run({ goal: 'gold' }),
+  shiny: await run({ goal: 'shiny' }),
+  bestiaryNormalKills: await run({ goal: 'bestiary', bestiaryType: 'NORMAL', bestiaryFocus: 'kills' }),
+  bestiaryNormalXp: await run({ goal: 'bestiary', bestiaryType: 'NORMAL', bestiaryFocus: 'xp' }),
+  topCatchSpecies: await run({ goal: 'topCatch', topCatchFocus: 'species' }),
+};
 const eu = P.calculo.eu ? P.calculo.eu() : null;
-return { decision, huntSlug: (eu && eu.huntSlug) || null, noCentro: !!(eu && eu.noCentro), summary: D.summary(), huntErros: window.__huntErros || null };"#;
+return { decision, goals, species, huntSlug: (eu && eu.huntSlug) || null, noCentro: !!(eu && eu.noCentro), summary: D.summary(), huntErros: window.__huntErros || null };"#;
 
 /// Manda a configuração do auto hunt para a página (o script dele já está lá desde o carregamento).
 pub async fn push_auto_hunt(app: &AppHandle, id: Uuid) {
@@ -397,20 +427,101 @@ fn print_auto_hunt_log(app: &AppHandle, id: Uuid, report: &serde_json::Value) {
 /// Liga ou desliga o auto hunt da conta. Ele usa o ranking da extensão /hunt: ligar com ela desligada liga
 /// a /hunt junto (baixa se preciso e reabre as contas, que recebem a configuração ao carregar).
 pub fn toggle_auto_hunt(app: &AppHandle, id: Uuid) {
-    let deck = app.state::<Deck>();
-    let Some(on) = deck.update(|c| {
-        c.account_mut(id).map(|account| {
-            account.auto_hunt.on = !account.auto_hunt.on;
-            account.auto_hunt.on
-        })
-    }) else {
+    let Some(mut config) = app
+        .state::<Deck>()
+        .read(|c| c.accounts.iter().find(|a| a.id == id).map(|a| a.auto_hunt.clone()))
+    else {
         return;
     };
+    config.on = !config.on;
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move { set_auto_hunt(&app, id, config).await });
+}
+
+/// Grava a configuração do auto hunt da conta e manda para a página; ligar com a /hunt desligada liga a /hunt.
+pub async fn set_auto_hunt(app: &AppHandle, id: Uuid, config: AutoHuntConfig) {
+    let config = config.normalized();
+    let on = config.on;
+    app.state::<Deck>().update(|c| {
+        if let Some(account) = c.account_mut(id) {
+            account.auto_hunt = config;
+        }
+    });
     deck::refresh_later(app);
-    if on && !deck.read(|c| c.hunt) {
+    if on && !app.state::<Deck>().read(|c| c.hunt) {
         crate::hunt::set(app, true);
         return;
     }
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move { push_auto_hunt(&app, id).await });
+    push_auto_hunt(app, id).await;
+}
+
+// ---------- Painel do auto hunt ----------
+
+fn auto_hunt_label(id: Uuid) -> String {
+    format!("autohunt-{}", id.simple())
+}
+
+pub fn auto_hunt_id_from_label(label: &str) -> Option<Uuid> {
+    label.strip_prefix("autohunt-").and_then(|s| Uuid::parse_str(s).ok())
+}
+
+async fn push_auto_hunt_detail(app: &AppHandle, id: Uuid, on: bool) {
+    let Some(webview) = app.get_webview(&accounts::label(&id)) else { return };
+    let script = format!("return window.__deckAutoHunt ? window.__deckAutoHunt.detail({on}) : false;");
+    let _ = webkit::call_async(&webview, &script, EVAL_TIMEOUT).await;
+}
+
+/// O chip "Auto hunt" do cabeçalho: abre o painel da conta (aberto de novo, só vem para a frente).
+pub fn open_auto_hunt(app: &AppHandle, id: Uuid) {
+    let label = auto_hunt_label(id);
+    if let Some(window) = app.get_webview_window(&label) {
+        let _ = window.set_focus();
+        return;
+    }
+    let Some(name) = app.state::<Deck>().accounts().into_iter().find(|a| a.id == id).map(|a| a.name) else {
+        return;
+    };
+    // A página passa a mandar o ranking e as tabelas já, sem esperar o próximo relatório.
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move { push_auto_hunt_detail(&handle, id, true).await });
+    deck::off_main(app, move |app| {
+        let result = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("autohunt.html".into()))
+            .title(format!("Auto hunt · {name}"))
+            .inner_size(600.0, 820.0)
+            .min_inner_size(520.0, 420.0)
+            .minimizable(false)
+            .center()
+            .build();
+        if let Err(err) = result {
+            eprintln!("[deck] não abriu o auto hunt de {name}: {err}");
+        }
+    });
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoHuntInfo {
+    name: String,
+    config: AutoHuntConfig,
+    status: serde_json::Value,
+    /// A /hunt (Onde caçar) ligada: sem ela, o auto hunt não tem ranking.
+    hunt_on: bool,
+}
+
+/// O painel pergunta pela própria conta (o rótulo dele diz qual).
+#[tauri::command]
+pub fn autohunt_get(app: AppHandle, window: tauri::WebviewWindow) -> Option<AutoHuntInfo> {
+    let id = auto_hunt_id_from_label(window.label())?;
+    let account = app.state::<Deck>().accounts().into_iter().find(|a| a.id == id)?;
+    let status = app.state::<Deck>().last_report(id).map(|r| r["autoHunt"].clone()).unwrap_or_default();
+    let hunt_on = app.state::<Deck>().read(|c| c.hunt);
+    Some(AutoHuntInfo { name: account.name, config: account.auto_hunt, status, hunt_on })
+}
+
+/// Vale na hora, sem botão de salvar: grava, manda para a página e o chip do cabeçalho muda.
+#[tauri::command]
+pub async fn autohunt_set(app: AppHandle, window: tauri::WebviewWindow, config: AutoHuntConfig) -> Result<(), String> {
+    let id = auto_hunt_id_from_label(window.label()).ok_or("janela sem conta")?;
+    set_auto_hunt(&app, id, config).await;
+    Ok(())
 }

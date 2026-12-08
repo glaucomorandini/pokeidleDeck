@@ -93,6 +93,8 @@ pub fn run() {
             hunt::hunt_wishlist,
             automation::restock_get,
             automation::restock_set,
+            automation::autohunt_get,
+            automation::autohunt_set,
             accounts::account_eval,
             accounts::account_report,
             prompt::prompt_info,

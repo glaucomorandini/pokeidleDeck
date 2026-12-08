@@ -260,6 +260,7 @@ pub fn account_menu(app: AppHandle, window: Window, id: Uuid) -> Result<(), Stri
                 &entry("mute", if account.muted { "Ligar o som" } else { "Desligar o som" }, true)?,
                 &entry("rename", "Renomear…", true)?,
                 &entry("restock", "Recompra…", true)?,
+                &entry("autohuntpanel", "Auto hunt…", true)?,
                 &CheckMenuItem::with_id(
                     &app,
                     format!("acc:autohunt:{id}"),
@@ -328,6 +329,7 @@ pub fn dispatch(app: &AppHandle, action: &str) {
                 "inspect" => accounts::inspect(app, id),
                 "restock" => automation::open_restock(app, id),
                 "autohunt" => automation::toggle_auto_hunt(app, id),
+                "autohuntpanel" => automation::open_auto_hunt(app, id),
                 #[cfg(not(target_os = "linux"))]
                 "lives" => crate::central::open(app, Some(id)),
                 "remove" => accounts::confirm_remove(app, id),

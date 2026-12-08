@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-autohunt-set"
+description = "Enables the autohunt_set command without any pre-configured scope."
+commands.allow = ["autohunt_set"]
+
+[[permission]]
+identifier = "deny-autohunt-set"
+description = "Denies the autohunt_set command without any pre-configured scope."
+commands.deny = ["autohunt_set"]
