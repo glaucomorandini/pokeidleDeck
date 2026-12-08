@@ -51,6 +51,24 @@ No menu **⋯**, **Onde caçar** liga a extensão [/hunt for PokeIdle](https://p
 acima do seu pokémon em campo as melhores hunts por XP/h e ouro/h. O deck baixa a versão publicada da extensão
 na primeira vez e a mantém atualizada; o código dela não vem com o deck.
 
+### Auto hunt
+
+No menu de cada conta (ou no chip **Auto hunt** do cabeçalho), **Auto hunt nesta conta** leva a conta sozinha
+para a melhor hunt por XP/h do pokémon, pelo ranking da /hunt. Ligar o auto hunt liga a /hunt junto.
+
+- A cada 5 minutos ele refaz o ranking. Só entram as hunts liberadas para a conta em que o pokémon mata.
+- Troca quando a melhor rende pelo menos 2% a mais que a atual, ou quando a hunt atual não está no ranking.
+- A troca é a mesma do Mapa do jogo, direto de uma hunt para a outra: sem passar pelo Centro e sem desistir (que
+  custa XP). Ela só sai quando o próprio jogo deixa: 3 s sem tomar nem dar dano e passada a espera depois de
+  entrar numa área. Se o jogo recusar, ele espera o que o jogo pedir e tenta de novo.
+- Só age com a conta caçando numa hunt comum. Centro, Safari, Torre, arena de boss, Místico e Casa ficam como
+  estão; a volta depois de morrer é com o "Voltar à hunt ao morrer/reset" do jogo.
+- A margem e o intervalo ficam no `deck.json` (`autoHunt.marginPct` e `autoHunt.checkMinutes` de cada conta).
+
+Os [termos do jogo](https://pokeidle.io/terms) (seção 5, "Automação") permitem automação que siga as regras de
+quem joga na mão, sem explorar falhas, burlar limites ou sobrecarregar o servidor. Mesmo assim, a decisão final
+é da moderação: use por sua conta.
+
 ### Lives da Twitch e da Kick
 
 O jogo dá bônus de XP, captura e shiny em troca dos pontos dos canais dos streamers oficiais. O deck:

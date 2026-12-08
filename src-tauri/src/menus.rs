@@ -260,6 +260,14 @@ pub fn account_menu(app: AppHandle, window: Window, id: Uuid) -> Result<(), Stri
                 &entry("mute", if account.muted { "Ligar o som" } else { "Desligar o som" }, true)?,
                 &entry("rename", "Renomear…", true)?,
                 &entry("restock", "Recompra…", true)?,
+                &CheckMenuItem::with_id(
+                    &app,
+                    format!("acc:autohunt:{id}"),
+                    "Auto hunt nesta conta (melhor XP/h da /hunt)",
+                    true,
+                    account.auto_hunt.on,
+                    None::<&str>,
+                )?,
                 #[cfg(not(target_os = "linux"))]
                 &CheckMenuItem::with_id(&app, format!("lives:toggle:{id}"), "Lives da Twitch/Kick nesta conta", true, lives_on, None::<&str>)?,
                 #[cfg(not(target_os = "linux"))]
@@ -319,6 +327,7 @@ pub fn dispatch(app: &AppHandle, action: &str) {
                 }
                 "inspect" => accounts::inspect(app, id),
                 "restock" => automation::open_restock(app, id),
+                "autohunt" => automation::toggle_auto_hunt(app, id),
                 #[cfg(not(target_os = "linux"))]
                 "lives" => crate::central::open(app, Some(id)),
                 "remove" => accounts::confirm_remove(app, id),

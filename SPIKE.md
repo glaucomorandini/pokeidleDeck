@@ -21,6 +21,9 @@ Fase 3 (menos animações, eco, ULTRA, recompra): `DECK_SELFTEST=auto`.
 Fase 4 (lives; precisa de internet e de um canal da Kick da lista no ar): `DECK_SELFTEST=lives`.
 Extensão /hunt (baixa da loja do Firefox e injeta nas contas): `DECK_SELFTEST=hunt`. Com as contas de verdade, só
 olhando a 1ª conta (botão, estado do socket, visibilidade): `DECK_SELFTEST=huntlive DECK_DATA_DIR="$HOME/Library/Application Support/com.darlanhermes.pokeidle-deck"`.
+Auto hunt com as contas de verdade, só a decisão da 1ª conta (o ranking, a hunt atual e a melhor; não troca nada):
+`DECK_SELFTEST=autohuntlive DECK_DATA_DIR="$HOME/Library/Application Support/com.darlanhermes.pokeidle-deck"` (no
+Linux, `DECK_DATA_DIR="$HOME/.local/share/com.darlanhermes.pokeidle-deck"`, num build de debug).
 
 O resultado fica em `$DECK_DATA_DIR/selftest-<fase>.txt`. O log da Kick fica em `kick-spike.log`, na pasta de
 dados (`~/Library/Application Support/com.darlanhermes.pokeidle-deck`).

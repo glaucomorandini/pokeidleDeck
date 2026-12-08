@@ -51,6 +51,9 @@ async fn eval(app: &AppHandle, id: Uuid, script: &str) -> Result<serde_json::Val
 }
 
 async fn run(app: &AppHandle, phase: &str) -> Result<(), String> {
+    if phase == "autohuntlive" {
+        return auto_hunt_live(app).await;
+    }
     if phase == "live" {
         if std::env::var_os("DECK_DATA_DIR").is_none() {
             return Err("use a temporary DECK_DATA_DIR".into());
@@ -180,4 +183,34 @@ async fn run(app: &AppHandle, phase: &str) -> Result<(), String> {
     }
     println!("[selftest] {phase} OK ({count} profiles)");
     Ok(())
+}
+
+/// Auto hunt against the real accounts (DECK_DATA_DIR = the app's data dir): only computes the first account's
+/// decision, never switches hunts or changes anything. The result goes to `selftest-autohuntlive.txt`.
+async fn auto_hunt_live(app: &AppHandle) -> Result<(), String> {
+    if !app.state::<Deck>().read(|c| c.hunt) {
+        return Err("turn on \"Onde caçar\" (/hunt) first".into());
+    }
+    let id = app.state::<Deck>().accounts().first().ok_or("no accounts")?.id;
+    for _ in 0..90 {
+        let loaded = app.state::<Deck>().last_report(id).is_some_and(|r| {
+            r["url"].as_str().is_some_and(|s| s.starts_with("https://pokeidle.io/")) && r["connected"] == true
+        });
+        if loaded {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    let view = app.get_webview(&accounts::label(&id)).ok_or("missing pane")?;
+    let probe = webkit::call_async(&view, crate::automation::AUTOHUNT_PROBE_JS, Duration::from_secs(90)).await?;
+    let value: serde_json::Value = serde_json::from_str(&probe).map_err(|e| e.to_string())?;
+    let text = serde_json::to_string_pretty(&value).unwrap_or_default();
+    let path = deck::data_dir(app).join("selftest-autohuntlive.txt");
+    let _ = std::fs::write(&path, &text);
+    println!("[selftest] autohuntlive → {}\n{text}", path.display());
+    if value["decision"]["decision"].is_string() {
+        Ok(())
+    } else {
+        Err(format!("no decision: {value}"))
+    }
 }

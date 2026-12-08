@@ -21,6 +21,8 @@ pub struct Account {
     pub restock: RestockConfig,
     #[serde(default)]
     pub lives: AccountLives,
+    #[serde(default)]
+    pub auto_hunt: AutoHuntConfig,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -233,6 +235,32 @@ impl RestockConfig {
     }
 }
 
+/// O auto hunt de uma conta, no formato que o `autohunt.js` lê em `configure`: leva a conta para a melhor hunt
+/// por XP/h do ranking da extensão /hunt quando ela rende pelo menos `margin_pct` a mais que a atual.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AutoHuntConfig {
+    pub on: bool,
+    pub margin_pct: f64,
+    /// De quanto em quanto tempo o ranking é refeito.
+    pub check_minutes: u32,
+}
+
+impl Default for AutoHuntConfig {
+    fn default() -> Self {
+        Self { on: false, margin_pct: 2.0, check_minutes: 5 }
+    }
+}
+
+impl AutoHuntConfig {
+    /// O que veio de um deck.json editado à mão, dentro dos limites (os mesmos do `autohunt.js`).
+    pub fn normalized(mut self) -> Self {
+        self.margin_pct = if self.margin_pct.is_finite() { self.margin_pct.clamp(0.5, 50.0) } else { 2.0 };
+        self.check_minutes = self.check_minutes.clamp(1, 60);
+        self
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LayoutMode {
@@ -336,6 +364,7 @@ impl DeckConfig {
             muted: false,
             restock: RestockConfig::default(),
             lives: AccountLives::default(),
+            auto_hunt: AutoHuntConfig::default(),
         }
     }
 
@@ -529,5 +558,22 @@ mod tests {
         let wild: RestockConfig = serde_json::from_str(r#"{"balls":{"keep":-5,"below":99999999999}}"#).unwrap();
         let fixed = wild.normalized();
         assert_eq!((fixed.balls.keep, fixed.balls.below), (0, MAX_STOCK));
+    }
+
+    #[test]
+    fn auto_hunt_serializes_like_autohunt_js_expects() {
+        let json = serde_json::to_value(AutoHuntConfig::default()).unwrap();
+        assert_eq!(json, serde_json::json!({ "on": false, "marginPct": 2.0, "checkMinutes": 5 }));
+        let wild: AutoHuntConfig = serde_json::from_str(r#"{"on":true,"marginPct":0.01,"checkMinutes":900}"#).unwrap();
+        let fixed = wild.normalized();
+        assert!(fixed.on);
+        assert_eq!((fixed.margin_pct, fixed.check_minutes), (0.5, 60));
+    }
+
+    #[test]
+    fn accounts_saved_before_auto_hunt_still_load() {
+        let id = Uuid::new_v4();
+        let account: Account = serde_json::from_str(&format!(r#"{{"id":"{id}","name":"Main"}}"#)).unwrap();
+        assert_eq!(account.auto_hunt, AutoHuntConfig::default());
     }
 }

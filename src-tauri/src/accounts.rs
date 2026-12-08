@@ -28,6 +28,7 @@ pub const GAME_URL: &str = "https://pokeidle.io/app";
 pub const USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
 
 const RECOMPRA_JS: &str = include_str!("../scripts/recompra.js");
+const AUTOHUNT_JS: &str = include_str!("../scripts/autohunt.js");
 const REPORT_JS: &str = include_str!("../scripts/report.js");
 const KEYS_JS: &str = include_str!("../scripts/keys.js");
 
@@ -61,6 +62,7 @@ pub fn spawn(window: &Window, account: &Account) -> tauri::Result<Webview> {
         .initialization_script(motion)
         .initialization_script(automation::ECHO_JS)
         .initialization_script(RECOMPRA_JS)
+        .initialization_script(AUTOHUNT_JS)
         .initialization_script(REPORT_JS);
     let builder = crate::hunt::scripts(window.app_handle())
         .into_iter()

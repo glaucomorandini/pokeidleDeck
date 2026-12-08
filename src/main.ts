@@ -13,6 +13,7 @@ type Pane = {
   startedAt: number | null;
   focused: boolean;
   restockOn: boolean;
+  autoHuntOn: boolean;
   rect: Rect | null;
 };
 type LayoutMode = "grid" | "columns" | "focus";
@@ -33,6 +34,21 @@ type DeckView = {
   bottomBar: number;
 };
 type Restock = { configured: boolean; on: boolean; connected: boolean; paused?: boolean; gold?: number; log: string[] };
+type HuntBrief = { slug: string; name: string; xpH: number | null };
+type AutoHunt = {
+  configured: boolean;
+  on: boolean;
+  state: "off" | "waiting" | "away" | "hunting" | "switching" | "error";
+  reason: string;
+  marginPct: number | null;
+  checkMinutes: number | null;
+  current?: HuntBrief | null;
+  best?: HuntBrief | null;
+  gainPct?: number | null;
+  pending?: { slug: string; name: string; gainPct: number | null; tries: number } | null;
+  nextCheckIn?: number | null;
+  log: string[];
+};
 type Report = {
   gold: number | null;
   nick: string | null;
@@ -40,6 +56,7 @@ type Report = {
   login: boolean;
   url: string;
   restock: Restock | null;
+  autoHunt?: AutoHunt | null;
 };
 type Memory = { game: number; lives: number; other: number };
 type LivesStatus = {
@@ -120,6 +137,36 @@ function restockState(pane: Pane): { className: string; label: string; title: st
   if (!restock?.connected) return { className: "waiting", label: "Esperando", title: "Recompra ligada: esperando o jogo conectar" };
   if (restock.paused) return { className: "waiting", label: "Em pausa", title: `Recompra em pausa: 3 compras seguidas não deram certo (volta sozinha em 2 min)${last}` };
   return { className: "on", label: "Comprando", title: `Recompra ligada${last}` };
+}
+
+/** O que o chip do auto hunt mostra: desligado, caçando na melhor, trocando, esperando ou com erro. */
+function autoHuntState(pane: Pane): { className: string; label: string; title: string } {
+  if (!pane.autoHuntOn) {
+    return {
+      className: "",
+      label: "Auto hunt",
+      title: "Auto hunt desligado: clique para ligar. Leva a conta para a melhor hunt por XP/h da extensão /hunt quando ela rende pelo menos 2% a mais (confere a cada 5 min, só troca quando o jogo deixa e nunca desiste da hunt)",
+    };
+  }
+  const a = reports.get(pane.id)?.autoHunt;
+  if (!a?.configured || !a.on) return { className: "waiting", label: "Auto hunt", title: "Auto hunt ligado: esperando a página do jogo (clique para desligar)" };
+  const xp = (h: HuntBrief | null | undefined) => (h ? `${h.name}${h.xpH ? ` · ${compact.format(h.xpH)} XP/h` : ""}` : "—");
+  const gain = (n: number | null | undefined) => (n == null ? "" : ` (${n >= 0 ? "+" : ""}${n.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%)`);
+  const next = a.nextCheckIn != null ? `\nPróxima checagem em ${Math.floor(a.nextCheckIn / 60)}:${String(a.nextCheckIn % 60).padStart(2, "0")}` : "";
+  const last = a.log.length ? `\n\n${a.log.slice(-3).join("\n")}` : "";
+  const title = `Auto hunt ligado (clique para desligar)\n${a.reason}\nAtual: ${xp(a.current)}\nMelhor: ${xp(a.best)}${gain(a.gainPct)}${next}${last}`;
+  switch (a.state) {
+    case "hunting":
+      return { className: "on", label: "Auto hunt", title };
+    case "switching":
+      return { className: "waiting", label: "Trocando", title };
+    case "away":
+      return { className: "waiting", label: "Fora de hunt", title };
+    case "error":
+      return { className: "warn", label: "Auto hunt", title };
+    default:
+      return { className: "waiting", label: "Esperando", title };
+  }
 }
 
 function actionButton(icon: string, label: string, onClick: (e: MouseEvent) => void, className = "") {
@@ -223,6 +270,10 @@ function renderHeader(v: DeckView, pane: Pane, r: Rect): HTMLElement {
       if (!narrow) chip.append(`Lives ▶${lives.playing}${extra}`);
       chips.append(chip);
     }
+    const hunt = autoHuntState(pane);
+    const target = actionButton(icons.target, hunt.title, () => action(`acc:autohunt:${pane.id}`), `chip ${hunt.className} ${narrow ? "icon-only" : ""}`);
+    if (!narrow) target.append(hunt.label);
+    chips.append(target);
     const restock = restockState(pane);
     const cart = actionButton(icons.cart, restock.title, () => action(`acc:restock:${pane.id}`), `chip ${restock.className} ${narrow ? "icon-only" : ""}`);
     if (!narrow) cart.append(restock.label);

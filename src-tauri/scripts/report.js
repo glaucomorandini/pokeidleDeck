@@ -1,5 +1,5 @@
 // A página do jogo manda ao deck, a cada segundo, o resumo da recompra (o recompra.js acompanha o socket
-// do jogo: ouro, estoque, registro) e se está na tela de login.
+// do jogo: ouro, estoque, registro), o do auto hunt (autohunt.js) e se está na tela de login.
 (() => {
   if (window.top !== window || window.__deckReport) return;
   Object.defineProperty(window, '__deckReport', { value: true });
@@ -23,6 +23,7 @@
       login: loginScreen(),
       url: location.href,
       restock: s,
+      autoHunt: (() => { try { return window.__deckAutoHunt ? window.__deckAutoHunt.summary() : null; } catch { return null; } })(),
       official: (() => { try { return window.__deckRecompra.official(); } catch { return null; } })(),
     };
     invoke('account_report', { report }).catch(() => { });

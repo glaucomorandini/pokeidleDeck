@@ -44,6 +44,7 @@ pub fn start(app: AppHandle, phase: String) {
             "hunt" => hunt_phase(&app, &mut report).await,
             "paths" => creation_paths(&app, &mut report).await,
             "huntlive" => hunt_live(&app, &mut report).await,
+            "autohuntlive" => auto_hunt_live(&app, &mut report).await,
             other => report.check(false, format!("fase desconhecida: {other}")),
         }
         let path = deck::data_dir(&app).join(format!("selftest-{phase}.txt"));
@@ -745,4 +746,17 @@ async fn hunt_live(app: &AppHandle, report: &mut Report) {
     )
     .await;
     report.check(probe.as_ref().is_ok_and(|v| v["botao"] == true), format!("o botão /hunt aparece ({probe:?})"));
+}
+
+/// O auto hunt com as contas de verdade (DECK_DATA_DIR na pasta do app): só calcula a decisão da 1ª conta, sem
+/// trocar de hunt nem mudar nada.
+async fn auto_hunt_live(app: &AppHandle, report: &mut Report) {
+    report.check(app.state::<deck::Deck>().read(|c| c.hunt), "a /hunt (Onde caçar) está ligada");
+    let id = app.state::<deck::Deck>().accounts()[0].id;
+    report.check(wait_loaded(app, id).await, "a conta carregou o jogo");
+    let Some(webview) = app.get_webview(&crate::accounts::label(&id)) else { return };
+    let probe = webkit::call_async(&webview, crate::automation::AUTOHUNT_PROBE_JS, Duration::from_secs(90)).await;
+    let value = probe.as_deref().ok().and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok());
+    let decided = value.as_ref().is_some_and(|v| v["decision"]["decision"].is_string());
+    report.check(decided, format!("o auto hunt decidiu sem mandar nada ({})", value.map(|v| v.to_string()).unwrap_or_else(|| format!("{probe:?}"))));
 }

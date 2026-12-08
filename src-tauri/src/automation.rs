@@ -1,4 +1,4 @@
-//! O que o deck faz dentro das páginas do jogo: ULTRA, menos animações, eco de cliques e recompra.
+//! O que o deck faz dentro das páginas do jogo: ULTRA, menos animações, eco de cliques, recompra e auto hunt.
 
 use crate::{
     accounts,
@@ -75,6 +75,7 @@ pub fn on_game_loaded(app: &AppHandle, id: Uuid) {
             let _ = webkit::call_async(&webview, &SET_ULTRA_JS.replace("ON", "true"), EVAL_TIMEOUT).await;
         }
         push_restock(&app, id).await;
+        push_auto_hunt(&app, id).await;
     });
 }
 
@@ -245,6 +246,10 @@ pub fn on_report(app: &AppHandle, id: Uuid, report: &serde_json::Value) {
         let app = app.clone();
         tauri::async_runtime::spawn(async move { push_restock(&app, id).await });
     }
+    if report["autoHunt"]["configured"] == false {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move { push_auto_hunt(&app, id).await });
+    }
     let label = restock_label(id);
     if app.get_webview_window(&label).is_some() {
         let _ = app.emit_to(label.as_str(), "restock-status", &report["restock"]);
@@ -309,4 +314,57 @@ pub async fn set_restock(app: &AppHandle, id: Uuid, config: RestockConfig) {
     });
     deck::refresh_later(app);
     push_restock(app, id).await;
+}
+
+// ---------- Auto hunt ----------
+
+/// Para os autotestes `autohuntlive`: espera a /hunt ler a conta e devolve a decisão do auto hunt (o ranking,
+/// a hunt atual e a melhor), sem mandar nada ao jogo.
+#[allow(dead_code)]
+pub const AUTOHUNT_PROBE_JS: &str = r#"const D = window.__deckAutoHunt, P = window.__pokeidleHunt || {};
+if (!D) return { erro: 'a página não tem o __deckAutoHunt' };
+if (!P.calculo) return { erro: 'a extensão /hunt não está na página (ligue "Onde caçar")' };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+for (let i = 0; i < 60 && !P.calculo.pronto(); i++) await wait(1000);
+let decision;
+try { decision = await D.evaluate(); } catch (e) { decision = { erro: String((e && e.message) || e) }; }
+const eu = P.calculo.eu ? P.calculo.eu() : null;
+return { decision, huntSlug: (eu && eu.huntSlug) || null, noCentro: !!(eu && eu.noCentro), summary: D.summary(), huntErros: window.__huntErros || null };"#;
+
+/// Manda a configuração do auto hunt para a página (o script dele já está lá desde o carregamento).
+pub async fn push_auto_hunt(app: &AppHandle, id: Uuid) {
+    let Some(webview) = app.get_webview(&accounts::label(&id)) else { return };
+    if !on_game(&webview) {
+        return;
+    }
+    let Some(config) = app
+        .state::<Deck>()
+        .read(|c| c.accounts.iter().find(|a| a.id == id).map(|a| a.auto_hunt.clone().normalized()))
+    else {
+        return;
+    };
+    let json = serde_json::to_string(&config).unwrap_or_default();
+    let script = format!("return window.__deckAutoHunt ? window.__deckAutoHunt.configure({json}) : false;");
+    let _ = webkit::call_async(&webview, &script, EVAL_TIMEOUT).await;
+}
+
+/// Liga ou desliga o auto hunt da conta. Ele usa o ranking da extensão /hunt: ligar com ela desligada liga
+/// a /hunt junto (baixa se preciso e reabre as contas, que recebem a configuração ao carregar).
+pub fn toggle_auto_hunt(app: &AppHandle, id: Uuid) {
+    let deck = app.state::<Deck>();
+    let Some(on) = deck.update(|c| {
+        c.account_mut(id).map(|account| {
+            account.auto_hunt.on = !account.auto_hunt.on;
+            account.auto_hunt.on
+        })
+    }) else {
+        return;
+    };
+    deck::refresh_later(app);
+    if on && !deck.read(|c| c.hunt) {
+        crate::hunt::set(app, true);
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move { push_auto_hunt(&app, id).await });
 }

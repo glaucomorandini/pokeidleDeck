@@ -114,6 +114,7 @@ pub struct PaneView {
     pub started_at: Option<u64>,
     pub focused: bool,
     pub restock_on: bool,
+    pub auto_hunt_on: bool,
     /// Relativo à webview do deck; `None` é conta escondida pelo modo ampliada.
     pub rect: Option<layout::Rect>,
 }
@@ -330,6 +331,7 @@ pub fn view(app: &AppHandle) -> Option<DeckView> {
                     started_at: runtime.started_at,
                     focused: config.layout == LayoutMode::Focus && config.focused == Some(account.id),
                     restock_on: account.restock.on,
+                    auto_hunt_on: account.auto_hunt.on,
                     rect,
                 }
             })
