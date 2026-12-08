@@ -381,10 +381,14 @@ pub fn refresh(app: &AppHandle) {
         let Some(webview) = app.get_webview(&accounts::label(&pane.id)) else { continue };
         match pane.rect {
             Some(r) if !pane.off => {
+                // No Linux a página aparece antes de ir para o lugar: escondida, o GTK não aplica o tamanho novo.
+                #[cfg(target_os = "linux")]
+                let _ = webview.show();
                 set_pane_bounds(&webview, Rect {
                     position: LogicalPosition::new(r.x, inset + r.y + HEADER).into(),
                     size: LogicalSize::new(r.w, (r.h - HEADER).max(0.0)).into(),
                 });
+                #[cfg(not(target_os = "linux"))]
                 let _ = webview.show();
             }
             _ => {

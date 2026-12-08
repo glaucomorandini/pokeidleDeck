@@ -80,6 +80,14 @@ pub fn set_bounds(view: &Webview, bounds: Rect) {
             layout.move_(&widget, position.x, position.y);
         }
         widget.set_size_request(size.width, size.height);
+        // O pedido de tamanho sozinho nem sempre chega à página: o GtkLayout só refaz o tamanho dos filhos quando
+        // ele mesmo é realocado, e a página ficava com o tamanho do layout anterior (por cima das outras). Então o
+        // tamanho vai direto, como o próprio GtkLayout faria. A página escondida recebe ao aparecer (`deck::refresh`
+        // mostra antes de pôr no lugar).
+        if widget.is_visible() {
+            let _ = widget.preferred_size();
+            widget.size_allocate(&gtk::Allocation::new(position.x, position.y, size.width, size.height));
+        }
     });
 }
 

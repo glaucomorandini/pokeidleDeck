@@ -151,6 +151,7 @@ async fn run(app: &AppHandle, phase: &str) -> Result<(), String> {
     let last = accounts.last().unwrap().id;
     match phase {
         "seed" => main_thread(app, move |app| accounts::swap(app, first, last)).await?,
+        "layouts" => switch_layouts(app).await?,
         "restore" => {
             main_thread(app, move |app| {
                 accounts::remove(app, first, false);
@@ -212,5 +213,50 @@ async fn auto_hunt_live(app: &AppHandle) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!("no decision: {value}"))
+    }
+}
+
+/// Troca de layout como a pessoa faz (grade, colunas, uma ampliada) e confere, a cada troca, que cada página
+/// visível ficou do tamanho do seu lugar: página com o tamanho do layout anterior fica por cima das outras.
+async fn switch_layouts(app: &AppHandle) -> Result<(), String> {
+    let sequence = [
+        "deck:layout:columns",
+        "deck:focus:2",
+        "deck:focus:1",
+        "deck:layout:grid",
+        "deck:focus:3",
+        "deck:layout:columns",
+        "deck:focus:4",
+        "deck:layout:grid",
+        "deck:zoom:set:0.8",
+        "deck:layout:columns",
+        "deck:focus:2",
+        "deck:layout:grid",
+        "deck:zoom:set:1",
+    ];
+    let mut failures = Vec::new();
+    for round in 0..3 {
+        for action in sequence {
+            main_thread(app, move |app| crate::menus::dispatch(app, action)).await?;
+            tokio::time::sleep(Duration::from_millis(700)).await;
+            let view = deck::view(app).ok_or("missing deck")?;
+            for pane in view.panes.iter().filter(|p| !p.off) {
+                let Some(rect) = pane.rect else { continue };
+                let size = eval(app, pane.id, "return [innerWidth, innerHeight]").await?;
+                let css = |i: usize| size[i].as_f64().unwrap_or(0.0) * view.zoom;
+                let (w, h) = (css(0), css(1));
+                if (w - rect.w).abs() > 3.0 || (h - (rect.h - deck::HEADER)).abs() > 3.0 {
+                    failures.push(format!(
+                        "round {round} after {action}: pane {} is {w:.0}x{h:.0}, expected {:.0}x{:.0}",
+                        pane.name, rect.w, rect.h - deck::HEADER
+                    ));
+                }
+            }
+        }
+    }
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{} stale sizes:\n{}", failures.len(), failures.join("\n")))
     }
 }

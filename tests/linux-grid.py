@@ -18,6 +18,6 @@ class Game(http.server.BaseHTTPRequestHandler):
 
 with tempfile.TemporaryDirectory(prefix="deck-grid-") as data, http.server.ThreadingHTTPServer(("127.0.0.1", 0), Game) as server:
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    for phase in ("seed", "restore", "purge"):
+    for phase in sys.argv[2:] or ("seed", "layouts", "restore", "purge"):
         env = dict(os.environ, DECK_DATA_DIR=data, DECK_SELFTEST=phase, DECK_TEST_PORT=str(server.server_port))
         subprocess.run([Path(sys.argv[1]).resolve()], env=env, timeout=90, check=True)
