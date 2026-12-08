@@ -9,6 +9,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
+    io::Write as _,
     sync::{
         atomic::{AtomicBool, Ordering},
         Mutex,
@@ -369,8 +370,10 @@ fn print_auto_hunt_log(app: &AppHandle, id: Uuid, report: &serde_json::Value) {
         .and_then(|last| lines.iter().rposition(|l| l.as_str() == Some(last.as_str())))
         .map_or(0, |i| i + 1);
     let name = app.state::<Deck>().read(|c| c.accounts.iter().find(|a| a.id == id).map(|a| a.name.clone()));
+    // Sem `eprintln!`: ele entra em pânico se o terminal fechou, e o release aborta no pânico.
+    let mut err = std::io::stderr().lock();
     for line in lines[start..].iter().filter_map(|l| l.as_str()) {
-        eprintln!("[autohunt] {}: {line}", name.as_deref().unwrap_or("?"));
+        let _ = writeln!(err, "[autohunt] {}: {line}", name.as_deref().unwrap_or("?"));
     }
     seen.insert(id, newest.to_owned());
 }
