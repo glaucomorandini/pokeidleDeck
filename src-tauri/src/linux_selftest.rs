@@ -286,5 +286,42 @@ async fn auto_hunt_panel(app: &AppHandle) -> Result<(), String> {
     }
     let _ = view.window().close();
     println!("[selftest] auto hunt panel OK");
+    sniper_panel(app).await
+}
+
+/// A janela do sniper abre pela barra, cria uma regra pela interface e liga o sniper (em simulação).
+async fn sniper_panel(app: &AppHandle) -> Result<(), String> {
+    main_thread(app, |app| crate::menus::dispatch(app, "deck:sniper")).await?;
+    let mut ready = false;
+    for _ in 0..50 {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let Some(view) = app.get_webview("sniper") else { continue };
+        let options = webkit::call_async(&view, "return document.querySelectorAll('#account option').length", Duration::from_secs(5))
+            .await
+            .unwrap_or_default();
+        if options.parse::<usize>().unwrap_or(0) > 0 {
+            ready = true;
+            break;
+        }
+    }
+    if !ready {
+        return Err("sniper window did not load the accounts".into());
+    }
+    let view = app.get_webview("sniper").ok_or("sniper window closed")?;
+    webkit::call_async(
+        &view,
+        "document.querySelector('#search').value = '#50'; document.querySelector('#max-gold').value = '1.000'; \
+         document.querySelector('#add').click(); document.querySelector('#on').click(); return true",
+        Duration::from_secs(5),
+    )
+    .await?;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let sniper = app.state::<Deck>().read(|c| c.sniper.clone());
+    let rule = sniper.rules.first().ok_or("the rule was not saved")?;
+    if !(sniper.on && sniper.simulate && rule.kind == "item" && rule.item_id == 50 && rule.max_gold == Some(1000) && rule.account.is_some()) {
+        return Err(format!("sniper config not saved as clicked: {sniper:?}"));
+    }
+    let _ = view.window().close();
+    println!("[selftest] sniper window OK");
     Ok(())
 }

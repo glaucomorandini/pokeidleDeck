@@ -182,6 +182,7 @@ pub fn deck_menu(app: AppHandle, window: Window, x: f64, y: f64) -> Result<(), S
                 &PredefinedMenuItem::separator(&app)?,
                 &CheckMenuItem::with_id(&app, "deck:stack", "Duas contas empilhadas", count == 2, stacked, None::<&str>)?,
                 &CheckMenuItem::with_id(&app, "deck:hunt", hunt_text, true, hunt, None::<&str>)?,
+                &item(&app, "deck:sniper", "Sniper do Mercado…", true, None)?,
             ],
         )
     };
@@ -390,6 +391,7 @@ pub fn dispatch(app: &AppHandle, action: &str) {
         }
         (Some("deck"), Some("ultra")) => automation::set_ultra(app, !deck.read(|c| c.ultra)),
         (Some("deck"), Some("hunt")) => crate::hunt::set(app, !deck.read(|c| c.hunt)),
+        (Some("deck"), Some("sniper")) => crate::sniper::open(app),
         (Some("deck"), Some("motion")) => automation::set_reduce_motion(app, !deck.read(|c| c.reduce_motion)),
         (Some("deck"), Some("echo")) => automation::set_echo(app, !app.state::<automation::Automation>().echo()),
         _ => {}

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sniper do Mercado</title>
+    <link rel="stylesheet" href="/src/style.css" />
+    <script type="module" src="/src/sniper.ts" defer></script>
+  </head>
+  <body class="dialog sniper">
+    <main>
+      <section class="banner" id="banner">
+        <button type="button" class="switch big" role="switch" id="on" aria-label="Sniper ligado"></button>
+        <div class="banner-text">
+          <strong id="banner-title">Sniper desligado</strong>
+          <span id="state"></span>
+        </div>
+        <span class="spacer"></span>
+        <label class="check"><input type="checkbox" id="simulate" /> Simulação (não compra)</label>
+      </section>
+
+      <section class="row sniper-settings">
+        <label>Consultar a cada
+          <select id="interval">
+            <option value="15">15 s</option>
+            <option value="30">30 s</option>
+            <option value="60">60 s</option>
+            <option value="120">120 s</option>
+          </select>
+        </label>
+        <label>Conta que consulta <select id="scanner"></select></label>
+        <label>Nunca deixar o ouro abaixo de <input class="count" id="floor-gold" /></label>
+        <label>e as gemas abaixo de <input class="count small" id="floor-gems" /></label>
+      </section>
+
+      <div class="sniper-grid">
+        <section class="item" aria-labelledby="new-title">
+          <div class="item-head">
+            <strong id="new-title">Nova regra</strong>
+            <span class="spacer"></span>
+            <div class="mini-tabs" role="group" aria-label="Tipo da regra">
+              <button type="button" data-kind="item" aria-pressed="true">Item</button>
+              <button type="button" data-kind="pokemon" aria-pressed="false">Pokémon</button>
+            </div>
+          </div>
+          <label class="stack"><span id="search-label">Item</span>
+            <input id="search" list="catalog" autocomplete="off" />
+          </label>
+          <datalist id="catalog"></datalist>
+          <div class="row" id="poke-filters" hidden>
+            <label class="check"><input type="checkbox" id="shiny" /> Shiny</label>
+            <label class="check"><input type="checkbox" id="p5" /> P5</label>
+            <label>Nível mínimo <input class="count small" id="min-level" /></label>
+          </div>
+          <div class="row">
+            <label>Teto em ouro <input class="count" id="max-gold" placeholder="não compra" /></label>
+            <label>Teto em gemas <input class="count small" id="max-gems" placeholder="não" /></label>
+          </div>
+          <div class="row">
+            <label>Quantidade <input class="count small" id="qty" value="1" /></label>
+            <label class="check"><input type="checkbox" id="infinite" /> Sem limite</label>
+          </div>
+          <div class="row"><label>Compra pela conta <select id="account"></select></label></div>
+          <div class="row radar">
+            <span class="hint">Radar:</span>
+            <button type="button" class="link" id="radar-shiny">qualquer shiny</button>
+            <button type="button" class="link" id="radar-p5">qualquer P5</button>
+          </div>
+          <div class="actions"><button type="button" class="primary" id="add">Adicionar regra</button></div>
+          <p class="info" id="new-info"></p>
+        </section>
+
+        <section class="item" aria-labelledby="rules-title">
+          <div class="item-head">
+            <strong id="rules-title">Regras</strong>
+            <span class="spacer"></span>
+            <span class="hint" id="rules-count"></span>
+          </div>
+          <div id="rules" class="sniper-list"></div>
+        </section>
+
+        <section class="item" aria-labelledby="feed-title">
+          <div class="item-head">
+            <strong id="feed-title">Registro</strong>
+            <span class="spacer"></span>
+            <span class="hint" id="scan-state"></span>
+          </div>
+          <div id="feed" class="sniper-list"></div>
+        </section>
+      </div>
+
+      <p class="info">
+        Uma conta só olha o Mercado, no intervalo escolhido, e cada regra compra pela conta dela. Todo anúncio fica retido
+        2 min antes de poder ser comprado, e os pedidos dos 3 s seguintes entram num sorteio com chance igual para todos
+        (termos do jogo, seção 13): o sniper manda um único pedido dentro dessa janela, nunca antes. A primeira regra da
+        lista que casar com um anúncio leva. Anúncios das suas contas ficam de fora. Começa em simulação: o registro mostra
+        o que compraria, sem gastar nada.
+      </p>
+    </main>
+  </body>
+</html>

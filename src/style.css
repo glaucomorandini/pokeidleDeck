@@ -1598,3 +1598,123 @@ body.central {
   color: var(--faint);
   text-align: center;
 }
+
+/* Janela do sniper. */
+body.sniper main {
+  max-width: none;
+}
+.sniper-settings {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--chip);
+}
+.sniper-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+@media (max-width: 1000px) {
+  .sniper-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+body.dialog input.count.small {
+  width: 70px;
+}
+body.dialog label.stack input {
+  font: inherit;
+  height: 30px;
+  color: var(--text);
+  background: var(--back);
+  border: 1px solid #343945;
+  border-radius: 6px;
+  padding: 0 8px;
+}
+.mini-tabs {
+  display: flex;
+  gap: 4px;
+}
+.mini-tabs button {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+}
+.mini-tabs button[aria-pressed="true"],
+.mini-tabs button[aria-pressed="true"]:hover {
+  background: var(--active);
+  border-color: var(--active);
+}
+.radar {
+  gap: 6px 10px;
+}
+.sniper-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 560px;
+  overflow: auto;
+}
+.sniper-rule {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--back);
+}
+.sniper-rule.off .sniper-rule-text,
+.sniper-rule.done .sniper-rule-text {
+  opacity: 0.55;
+}
+.sniper-rule-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.sniper-rule-text strong {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.sniper-rule-text small,
+.sniper-event small {
+  color: var(--faint);
+  font-size: 11.5px;
+}
+.sniper-rule-tools {
+  display: flex;
+  gap: 4px;
+}
+.sniper-rule-tools button {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+}
+.sniper-event {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  border-left: 3px solid var(--border);
+  border-radius: 4px;
+  background: var(--back);
+}
+.sniper-event strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+.sniper-event.bought {
+  border-left-color: var(--ok);
+}
+.sniper-event.simulated,
+.sniper-event.scheduled,
+.sniper-event.ordered {
+  border-left-color: var(--active);
+}
+.sniper-event.refused,
+.sniper-event.noanswer,
+.sniper-event.ignored {
+  border-left-color: var(--warn);
+}

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "sniper",
+  "description": "A janela do sniper do Mercado",
+  "windows": ["sniper"],
+  "permissions": ["core:default", "allow-sniper-get", "allow-sniper-set"]
+}

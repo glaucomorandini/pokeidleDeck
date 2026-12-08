@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sniper-event"
+description = "Enables the sniper_event command without any pre-configured scope."
+commands.allow = ["sniper_event"]
+
+[[permission]]
+identifier = "deny-sniper-event"
+description = "Denies the sniper_event command without any pre-configured scope."
+commands.deny = ["sniper_event"]

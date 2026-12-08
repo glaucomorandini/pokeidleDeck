@@ -18,6 +18,7 @@ mod lives_config;
 #[cfg(not(target_os = "linux"))]
 mod memory;
 mod hunt;
+mod sniper;
 mod official;
 mod page;
 mod points;
@@ -66,6 +67,7 @@ pub fn run() {
         .manage(central::Central::default())
         .manage(official::Official::default())
         .manage(hunt::Hunt::default())
+        .manage(sniper::Sniper::default())
         .invoke_handler(tauri::generate_handler![
             menus::deck_state,
             menus::deck_action,
@@ -95,6 +97,11 @@ pub fn run() {
             automation::restock_set,
             automation::autohunt_get,
             automation::autohunt_set,
+            sniper::sniper_order,
+            sniper::sniper_event,
+            sniper::sniper_catalog,
+            sniper::sniper_get,
+            sniper::sniper_set,
             accounts::account_eval,
             accounts::account_report,
             prompt::prompt_info,

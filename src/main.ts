@@ -29,6 +29,8 @@ type DeckView = {
   ultra: boolean;
   reduceMotion: boolean;
   echo: boolean;
+  sniperOn: boolean;
+  sniperSimulate: boolean;
   header: number;
   topBar: number;
   bottomBar: number;
@@ -232,6 +234,7 @@ function renderTop(v: DeckView) {
   };
   pill("#echo", v.echo, v.echo ? "Eco ligado" : "Eco");
   pill("#ultra", v.ultra, v.ultra ? "ULTRA ligado" : "ULTRA");
+  pill("#sniper", v.sniperOn, v.sniperOn ? (v.sniperSimulate ? "Sniper · simulação" : "Sniper ligado") : "Sniper");
   $("#ultra-menu").classList.toggle("on", v.ultra);
 
   $<HTMLButtonElement>("#zoom-menu").textContent = `${Math.round(v.zoom * 100)}%`;
@@ -475,6 +478,7 @@ $("#ultra-menu").append(iconNode(icons.chevron));
 $("#deck-more").append(iconNode(icons.more));
 $("#lives").addEventListener("click", () => action("deck:lives"));
 $("#echo").addEventListener("click", () => action("deck:echo"));
+$("#sniper").addEventListener("click", () => action("deck:sniper"));
 $("#ultra").addEventListener("click", () => action("deck:ultra"));
 $("#ultra-menu").addEventListener("click", (e) => popupBelow("ultra_menu", e.currentTarget as HTMLElement));
 $("#deck-more").addEventListener("click", (e) => popupBelow("deck_menu", e.currentTarget as HTMLElement));

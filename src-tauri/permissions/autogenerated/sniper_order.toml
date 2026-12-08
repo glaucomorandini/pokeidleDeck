@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sniper-order"
+description = "Enables the sniper_order command without any pre-configured scope."
+commands.allow = ["sniper_order"]
+
+[[permission]]
+identifier = "deny-sniper-order"
+description = "Denies the sniper_order command without any pre-configured scope."
+commands.deny = ["sniper_order"]

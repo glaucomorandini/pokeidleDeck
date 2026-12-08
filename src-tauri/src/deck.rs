@@ -133,6 +133,9 @@ pub struct DeckView {
     pub ultra: bool,
     pub reduce_motion: bool,
     pub echo: bool,
+    /// O sniper do Mercado: ligado, e se ainda em simulação.
+    pub sniper_on: bool,
+    pub sniper_simulate: bool,
     pub header: f64,
     pub top_bar: f64,
     pub bottom_bar: f64,
@@ -348,6 +351,8 @@ pub fn view(app: &AppHandle) -> Option<DeckView> {
             ultra: config.ultra,
             reduce_motion: config.reduce_motion,
             echo,
+            sniper_on: config.sniper.on,
+            sniper_simulate: config.sniper.simulate,
             header: HEADER,
             top_bar: TOP_BAR,
             bottom_bar: BOTTOM_BAR,

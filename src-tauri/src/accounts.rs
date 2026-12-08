@@ -63,6 +63,7 @@ pub fn spawn(window: &Window, account: &Account) -> tauri::Result<Webview> {
         .initialization_script(automation::ECHO_JS)
         .initialization_script(RECOMPRA_JS)
         .initialization_script(AUTOHUNT_JS)
+        .initialization_script(crate::sniper::SNIPER_JS)
         .initialization_script(REPORT_JS);
     let builder = crate::hunt::scripts(window.app_handle())
         .into_iter()

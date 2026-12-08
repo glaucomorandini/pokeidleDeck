@@ -235,6 +235,109 @@ impl RestockConfig {
     }
 }
 
+/// Uma regra do sniper: um item, ou um pokémon (de uma espécie, ou qualquer um com shiny/P5: o radar), até um
+/// teto em ouro e/ou em gemas, comprado pela conta `account`. O tipo fica em texto, conferido em `normalized`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SniperRule {
+    pub id: Uuid,
+    pub on: bool,
+    /// item ou pokemon.
+    pub kind: String,
+    /// O nome para o painel e o registro (o do catálogo do jogo, ou o que a pessoa escreveu).
+    pub name: String,
+    pub item_id: i64,
+    /// Sem espécie, a regra de pokémon é do radar (qualquer pokémon que passe nos filtros).
+    pub species_id: Option<i64>,
+    pub shiny: bool,
+    pub p5: bool,
+    pub min_level: u32,
+    /// Preço máximo por unidade em ouro; sem valor, não compra em ouro.
+    pub max_gold: Option<i64>,
+    /// Preço máximo por unidade em gemas; sem valor, não compra em gemas.
+    pub max_gems: Option<i64>,
+    /// Quantas unidades comprar ao todo; 0 é sem limite.
+    pub qty: u32,
+    /// Quantas já comprou.
+    pub bought: u32,
+    /// A conta que compra.
+    pub account: Option<Uuid>,
+}
+
+impl Default for SniperRule {
+    fn default() -> Self {
+        Self {
+            id: Uuid::new_v4(),
+            on: true,
+            kind: "item".into(),
+            name: String::new(),
+            item_id: 0,
+            species_id: None,
+            shiny: false,
+            p5: false,
+            min_level: 0,
+            max_gold: None,
+            max_gems: None,
+            qty: 1,
+            bought: 0,
+            account: None,
+        }
+    }
+}
+
+impl SniperRule {
+    pub fn done(&self) -> bool {
+        self.qty > 0 && self.bought >= self.qty
+    }
+
+    fn normalized(mut self) -> Self {
+        if self.kind != "pokemon" {
+            self.kind = "item".into();
+        }
+        self.name = self.name.chars().take(80).collect();
+        self.item_id = self.item_id.max(0);
+        self.species_id = self.species_id.filter(|id| *id > 0);
+        self.min_level = self.min_level.min(10_000);
+        self.max_gold = self.max_gold.filter(|v| *v > 0);
+        self.max_gems = self.max_gems.filter(|v| *v > 0);
+        self.qty = self.qty.min(1_000_000);
+        self
+    }
+}
+
+/// O sniper do Mercado. Começa em simulação: casa e registra, mas não compra até a pessoa desligar a simulação.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SniperConfig {
+    pub on: bool,
+    pub simulate: bool,
+    /// De quanto em quanto tempo a conta consultora olha o Mercado (a retenção de 2 min deixa folga).
+    pub interval_secs: u32,
+    /// A conta que consulta; sem ela, a 1ª conta ligada.
+    pub scanner: Option<Uuid>,
+    /// Nunca deixar o ouro (ou as gemas) da conta compradora abaixo disto.
+    pub floor_gold: i64,
+    pub floor_gems: i64,
+    /// Na ordem: a primeira regra que casa com um anúncio leva.
+    pub rules: Vec<SniperRule>,
+}
+
+impl Default for SniperConfig {
+    fn default() -> Self {
+        Self { on: false, simulate: true, interval_secs: 30, scanner: None, floor_gold: 0, floor_gems: 0, rules: Vec::new() }
+    }
+}
+
+impl SniperConfig {
+    pub fn normalized(mut self) -> Self {
+        self.interval_secs = self.interval_secs.clamp(15, 120);
+        self.floor_gold = self.floor_gold.max(0);
+        self.floor_gems = self.floor_gems.max(0);
+        self.rules = self.rules.into_iter().take(500).map(SniperRule::normalized).collect();
+        self
+    }
+}
+
 /// Os objetivos do auto hunt (o `goal` que o `autohunt.js` entende).
 pub const AUTO_HUNT_GOALS: [&str; 5] = ["xp", "gold", "shiny", "bestiary", "topCatch"];
 /// Os tipos do Bestiário do jogo (`TIPOS_BESTIARIO`, os mesmos do dia sazonal).
@@ -343,6 +446,8 @@ pub struct DeckConfig {
     pub lives: LivesConfig,
     /// A extensão /hunt (onde caçar) injetada nas contas.
     pub hunt: bool,
+    /// O sniper do Mercado da Comunidade: uma conta consulta, cada regra compra pela sua conta.
+    pub sniper: SniperConfig,
 }
 
 impl Default for DeckConfig {
@@ -363,6 +468,7 @@ impl Default for DeckConfig {
             reduce_motion: true,
             lives: LivesConfig::default(),
             hunt: false,
+            sniper: SniperConfig::default(),
         }
     }
 }
@@ -619,6 +725,28 @@ mod tests {
         assert_eq!((fixed.bestiary_focus.as_str(), fixed.top_catch_focus.as_str()), ("kills", "species"));
         let top: AutoHuntConfig = serde_json::from_str(r#"{"goal":"topCatch","topCatchFocus":"xp"}"#).unwrap();
         assert_eq!((top.clone().normalized().goal.as_str(), top.normalized().top_catch_focus.as_str()), ("topCatch", "xp"));
+    }
+
+    #[test]
+    fn sniper_starts_in_simulation_and_keeps_old_decks_loading() {
+        let config = SniperConfig::default();
+        assert!(config.simulate && !config.on);
+        assert_eq!(config.interval_secs, 30);
+        let deck: DeckConfig = serde_json::from_str(r#"{"accounts":[],"hunt":true}"#).unwrap();
+        assert_eq!(deck.sniper, SniperConfig::default());
+        let wild: SniperConfig = serde_json::from_str(
+            r#"{"intervalSecs":1,"floorGold":-5,"rules":[{"kind":"???","maxGold":-1,"maxGems":50,"speciesId":0},{"kind":"pokemon","shiny":true}]}"#,
+        )
+        .unwrap();
+        let fixed = wild.normalized();
+        assert_eq!((fixed.interval_secs, fixed.floor_gold), (15, 0));
+        assert_eq!(fixed.rules[0].kind, "item");
+        assert_eq!((fixed.rules[0].max_gold, fixed.rules[0].max_gems, fixed.rules[0].species_id), (None, Some(50), None));
+        assert_eq!((fixed.rules[1].kind.as_str(), fixed.rules[1].shiny), ("pokemon", true));
+        assert_ne!(fixed.rules[0].id, fixed.rules[1].id, "regra sem id ganha um novo");
+        let done = SniperRule { qty: 2, bought: 2, ..SniperRule::default() };
+        assert!(done.done());
+        assert!(!SniperRule { qty: 0, bought: 99, ..SniperRule::default() }.done(), "0 é sem limite");
     }
 
     #[test]

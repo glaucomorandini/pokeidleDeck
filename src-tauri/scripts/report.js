@@ -29,6 +29,7 @@
       url: location.href,
       restock: s,
       autoHunt: (() => { try { return window.__deckAutoHunt ? window.__deckAutoHunt.summary() : null; } catch { return null; } })(),
+      sniper: (() => { try { return window.__deckSniper ? window.__deckSniper.summary() : null; } catch { return null; } })(),
       official: (() => { try { return window.__deckRecompra.official(); } catch { return null; } })(),
     };
     const json = JSON.stringify(report);
