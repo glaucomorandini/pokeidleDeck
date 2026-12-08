@@ -246,6 +246,12 @@ pub async fn push_restock(app: &AppHandle, id: Uuid) {
     let _ = webkit::call_async(&webview, &script, EVAL_TIMEOUT).await;
 }
 
+async fn push_restock_detail(app: &AppHandle, id: Uuid, on: bool) {
+    let Some(webview) = app.get_webview(&accounts::label(&id)) else { return };
+    let script = format!("return window.__deckRecompra ? window.__deckRecompra.detail({on}) : false;");
+    let _ = webkit::call_async(&webview, &script, EVAL_TIMEOUT).await;
+}
+
 /// O relatório da página chegou: a recompra que perdeu a configuração (página nova sem o aviso de pronta)
 /// recebe de novo, e a janela da recompra aberta vê o estoque.
 pub fn on_report(app: &AppHandle, id: Uuid, report: &serde_json::Value) {
@@ -259,7 +265,14 @@ pub fn on_report(app: &AppHandle, id: Uuid, report: &serde_json::Value) {
     }
     print_auto_hunt_log(app, id, report);
     let label = restock_label(id);
-    if app.get_webview_window(&label).is_some() {
+    let open = app.get_webview_window(&label).is_some();
+    // As listas de preços e estoque só vêm com a janela da recompra aberta: a página volta ao resumo leve quando
+    // ela fecha (e recebe o aviso de novo se recarregar com a janela aberta).
+    if report["restock"].is_object() && report["restock"]["detail"].as_bool() != Some(open) {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move { push_restock_detail(&app, id, open).await });
+    }
+    if open {
         let _ = app.emit_to(label.as_str(), "restock-status", &report["restock"]);
     }
 }
@@ -274,6 +287,9 @@ pub fn open_restock(app: &AppHandle, id: Uuid) {
     let Some(name) = app.state::<Deck>().accounts().into_iter().find(|a| a.id == id).map(|a| a.name) else {
         return;
     };
+    // A página passa a mandar as listas de preços e estoque já, sem esperar o próximo relatório.
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move { push_restock_detail(&handle, id, true).await });
     deck::off_main(app, move |app| {
         let result = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("restock.html".into()))
             .title(format!("Recompra · {name}"))

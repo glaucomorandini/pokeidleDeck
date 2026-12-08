@@ -26,6 +26,7 @@
   let mirrorAt = 0;
   const paid = new Map(); // item → preço por unidade cobrado na última compra (vale mais que o catálogo)
   let config = null;
+  let detail = false; // a janela da recompra está aberta: o relatório leva as listas de preços e estoque
   const log = [];
   const once = new Set();
   let pending = null; // a compra no ar
@@ -315,6 +316,25 @@
     });
   }
 
+  /**
+   * O que vai no relatório de cada segundo: o resumo completo só com a janela da recompra aberta (`detail`); sem
+   * ela, só o que o cabeçalho do deck mostra, sem montar as listas de bolas, poções e revives.
+   */
+  function report() {
+    if (detail) return Object.assign(summary(), { detail: true });
+    return {
+      configured: !!config, on: !!config?.on, connected: socket?.readyState === 1 && !!account, log: log.slice(-30),
+      nick: account?.nick ?? null, gold: account ? Number(account.gold) || 0 : undefined,
+      paused: pauseUntil > Date.now(), detail: false,
+    };
+  }
+
+  /** O deck avisa quando a janela da recompra abre ou fecha. */
+  function setDetail(on) {
+    detail = !!on;
+    return true;
+  }
+
   /** Os streamers oficiais do painel de bônus do jogo (Twitch e Kick); o site que o jogo não mandou fica de fora. */
   function official() {
     if (!account) return null;
@@ -326,6 +346,6 @@
     return { twitch: list('twitch', 'login'), kick: list('kick', 'slug') };
   }
 
-  Object.defineProperty(window, '__deckRecompra', { value: Object.freeze({ configure, summary, official }) });
+  Object.defineProperty(window, '__deckRecompra', { value: Object.freeze({ configure, summary, report, detail: setDetail, official }) });
   setInterval(tick, 1000);
 })();

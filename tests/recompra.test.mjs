@@ -102,3 +102,21 @@ test("O resumo lista a Golden (marcada) para a janela poder oferecer", async () 
   assert.equal(summary.potionId, GOLDEN);
   assert.equal(summary.potions.filter((p) => p.golden).length, 1);
 });
+
+test("O relatório de cada segundo é leve; as listas só vêm com a janela da recompra aberta", async () => {
+  const { deck, tick } = game({ items: { [ULTIMATE]: 6000 } });
+  deck.configure(configure({ id: ULTIMATE, keep: 500, below: 100 }));
+  await tick();
+  const light = deck.report();
+  assert.equal(light.detail, false);
+  assert.equal(light.connected, true);
+  assert.equal(light.gold, 50_000_000);
+  assert.equal(light.nick, "teste");
+  assert.equal("potions" in light || "balls" in light || "revives" in light, false);
+  assert.equal(deck.detail(true), true);
+  const full = deck.report();
+  assert.equal(full.detail, true);
+  assert.ok(full.potions.some((p) => p.id === ULTIMATE));
+  deck.detail(false);
+  assert.equal(deck.report().detail, false);
+});

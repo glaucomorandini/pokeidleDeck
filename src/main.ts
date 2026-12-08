@@ -430,8 +430,28 @@ function makeDraggable(node: HTMLElement, id: string) {
   node.addEventListener("pointercancel", (e) => finish(e, false));
 }
 
+// Os relatórios das páginas chegam a toda hora (o ouro muda a cada abate): eles redesenham a barra no máximo uma
+// vez por segundo, juntos. O que a pessoa faz (layout, menu, arrastar) redesenha na hora.
+const REPORT_RENDER_GAP = 1000;
+let lastRender = 0;
+let pendingRender: number | null = null;
+
+function renderSoon() {
+  if (pendingRender !== null) return;
+  const wait = Math.max(0, lastRender + REPORT_RENDER_GAP - Date.now());
+  pendingRender = window.setTimeout(() => {
+    pendingRender = null;
+    render();
+  }, wait);
+}
+
 function render() {
+  if (pendingRender !== null) {
+    clearTimeout(pendingRender);
+    pendingRender = null;
+  }
   if (!view || dragging?.active) return;
+  lastRender = Date.now();
   renderTop(view);
   renderPanes(view);
   renderBottom(view);
@@ -479,7 +499,7 @@ listen<DeckView>("deck", (e) => {
 listen<{ id: string; report: Report }>("report", (e) => {
   const before = JSON.stringify(reports.get(e.payload.id));
   reports.set(e.payload.id, e.payload.report);
-  if (before !== JSON.stringify(e.payload.report)) render();
+  if (before !== JSON.stringify(e.payload.report)) renderSoon();
 });
 listen<Memory>("memory", (e) => renderMemory(e.payload));
 listen<LivesStatus>("lives", (e) => {
