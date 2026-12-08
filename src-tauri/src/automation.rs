@@ -8,7 +8,11 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    sync::atomic::{AtomicBool, Ordering},
+    collections::HashMap,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
     time::Duration,
 };
 use tauri::{AppHandle, Emitter, Manager, Webview, WebviewUrl, WebviewWindowBuilder};
@@ -42,6 +46,8 @@ pub const ULTRA_STATE_JS: &str = "return document.documentElement.classList.cont
 #[derive(Default)]
 pub struct Automation {
     echo: AtomicBool,
+    /// A última linha do log do auto hunt já impressa, por conta.
+    hunt_log: Mutex<HashMap<Uuid, String>>,
 }
 
 impl Automation {
@@ -250,6 +256,7 @@ pub fn on_report(app: &AppHandle, id: Uuid, report: &serde_json::Value) {
         let app = app.clone();
         tauri::async_runtime::spawn(async move { push_auto_hunt(&app, id).await });
     }
+    print_auto_hunt_log(app, id, report);
     let label = restock_label(id);
     if app.get_webview_window(&label).is_some() {
         let _ = app.emit_to(label.as_str(), "restock-status", &report["restock"]);
@@ -346,6 +353,26 @@ pub async fn push_auto_hunt(app: &AppHandle, id: Uuid) {
     let json = serde_json::to_string(&config).unwrap_or_default();
     let script = format!("return window.__deckAutoHunt ? window.__deckAutoHunt.configure({json}) : false;");
     let _ = webkit::call_async(&webview, &script, EVAL_TIMEOUT).await;
+}
+
+/// As linhas novas do log do auto hunt vão para o terminal (rodando o deck por ele, dá para ler a noite depois).
+fn print_auto_hunt_log(app: &AppHandle, id: Uuid, report: &serde_json::Value) {
+    let Some(lines) = report["autoHunt"]["log"].as_array() else { return };
+    let Some(newest) = lines.last().and_then(|l| l.as_str()) else { return };
+    let automation = app.state::<Automation>();
+    let mut seen = automation.hunt_log.lock().unwrap();
+    if seen.get(&id).map(String::as_str) == Some(newest) {
+        return;
+    }
+    let start = seen
+        .get(&id)
+        .and_then(|last| lines.iter().rposition(|l| l.as_str() == Some(last.as_str())))
+        .map_or(0, |i| i + 1);
+    let name = app.state::<Deck>().read(|c| c.accounts.iter().find(|a| a.id == id).map(|a| a.name.clone()));
+    for line in lines[start..].iter().filter_map(|l| l.as_str()) {
+        eprintln!("[autohunt] {}: {line}", name.as_deref().unwrap_or("?"));
+    }
+    seen.insert(id, newest.to_owned());
 }
 
 /// Liga ou desliga o auto hunt da conta. Ele usa o ranking da extensão /hunt: ligar com ela desligada liga

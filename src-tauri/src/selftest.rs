@@ -748,11 +748,13 @@ async fn hunt_live(app: &AppHandle, report: &mut Report) {
     report.check(probe.as_ref().is_ok_and(|v| v["botao"] == true), format!("o botão /hunt aparece ({probe:?})"));
 }
 
-/// O auto hunt com as contas de verdade (DECK_DATA_DIR na pasta do app): só calcula a decisão da 1ª conta, sem
+/// O auto hunt com as contas de verdade (DECK_DATA_DIR na pasta do app): só calcula a decisão da 1ª conta ligada, sem
 /// trocar de hunt nem mudar nada.
 async fn auto_hunt_live(app: &AppHandle, report: &mut Report) {
     report.check(app.state::<deck::Deck>().read(|c| c.hunt), "a /hunt (Onde caçar) está ligada");
-    let id = app.state::<deck::Deck>().accounts()[0].id;
+    let Some(id) = app.state::<deck::Deck>().accounts().into_iter().find(|a| !a.off).map(|a| a.id) else {
+        return report.check(false, "nenhuma conta ligada");
+    };
     report.check(wait_loaded(app, id).await, "a conta carregou o jogo");
     let Some(webview) = app.get_webview(&crate::accounts::label(&id)) else { return };
     let probe = webkit::call_async(&webview, crate::automation::AUTOHUNT_PROBE_JS, Duration::from_secs(90)).await;

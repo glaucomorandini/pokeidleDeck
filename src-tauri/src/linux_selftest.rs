@@ -185,13 +185,13 @@ async fn run(app: &AppHandle, phase: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Auto hunt against the real accounts (DECK_DATA_DIR = the app's data dir): only computes the first account's
+/// Auto hunt against the real accounts (DECK_DATA_DIR = the app's data dir): only computes the first turned-on account's
 /// decision, never switches hunts or changes anything. The result goes to `selftest-autohuntlive.txt`.
 async fn auto_hunt_live(app: &AppHandle) -> Result<(), String> {
     if !app.state::<Deck>().read(|c| c.hunt) {
         return Err("turn on \"Onde caçar\" (/hunt) first".into());
     }
-    let id = app.state::<Deck>().accounts().first().ok_or("no accounts")?.id;
+    let id = app.state::<Deck>().accounts().into_iter().find(|a| !a.off).ok_or("no account turned on")?.id;
     for _ in 0..90 {
         let loaded = app.state::<Deck>().last_report(id).is_some_and(|r| {
             r["url"].as_str().is_some_and(|s| s.starts_with("https://pokeidle.io/")) && r["connected"] == true
