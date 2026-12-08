@@ -89,24 +89,32 @@ function game({ eu = { huntSlug: "a" }, linhas = [row("a", 100), row("b", 102)],
 
 test("Desligado: não calcula nem manda nada", async () => {
   const g = game();
-  g.deck.configure({ on: false, marginPct: 2, checkMinutes: 5 });
+  g.deck.configure({ on: false, checkMinutes: 5 });
   await g.run(400);
   assert.equal(g.sent.length, 0);
   assert.equal(g.analyses.length, 0);
   assert.equal(g.deck.summary().state, "off");
 });
 
-test("Abaixo da margem fica; na margem troca com um único hunt.select", async () => {
-  const below = game({ linhas: [row("a", 100), row("b", 101.9)] });
-  below.deck.configure({ on: true, marginPct: 2, checkMinutes: 5 });
-  await below.run(30);
-  assert.equal(below.analyses.length, 1, "a primeira checagem roda ~20 s depois");
-  assert.equal(below.switches().length, 0);
-  assert.equal(below.deck.summary().state, "hunting");
-  assert.match(below.deck.summary().reason, /margem/);
+test("Empate fica; qualquer ganho troca com um único hunt.select", async () => {
+  const tie = game({ linhas: [row("b", 100), row("a", 100)] });
+  tie.deck.configure({ on: true, checkMinutes: 5 });
+  await tie.run(30);
+  assert.equal(tie.analyses.length, 1, "a primeira checagem roda ~20 s depois");
+  assert.equal(tie.switches().length, 0);
+  assert.equal(tie.deck.summary().state, "hunting");
+  assert.match(tie.deck.summary().reason, /rende o mesmo/);
+
+  // O caso da Delibird (451,1 mi) contra a Forretress (462,2 mi), e um ganho bem menor que isso.
+  for (const [now, best] of [[451.1e6, 462.2e6], [100, 100.1]]) {
+    const g = game({ linhas: [row("a", now), row("b", best)] });
+    g.deck.configure({ on: true, checkMinutes: 5 });
+    await g.run(21);
+    assert.deepEqual(g.switches(), [{ t: "hunt.select", slug: "b" }], `${now} → ${best}`);
+  }
 
   const at = game({ linhas: [row("a", 100), row("b", 102)] });
-  at.deck.configure({ on: true, marginPct: 2, checkMinutes: 5 });
+  at.deck.configure({ on: true, checkMinutes: 5 });
   await at.run(21);
   assert.deepEqual(at.switches(), [{ t: "hunt.select", slug: "b" }]);
   at.pih.eu = { huntSlug: "b" };
@@ -119,14 +127,14 @@ test("Abaixo da margem fica; na margem troca com um único hunt.select", async (
 
 test("Só considera hunts liberadas e viáveis", async () => {
   const g = game({ linhas: [row("x", 999, { liberada: false }), row("y", 900, { inviavel: true }), row("a", 100), row("b", 150)] });
-  g.deck.configure({ on: true, marginPct: 2, checkMinutes: 5 });
+  g.deck.configure({ on: true, checkMinutes: 5 });
   await g.run(21);
   assert.deepEqual(g.switches().map((m) => m.slug), ["b"]);
 });
 
 test("Em combate (centroLivreEm no futuro): espera a trava abrir", async () => {
   const g = game({ eu: { huntSlug: "a", centroLivreEm: T0 + 60_000 } });
-  g.deck.configure({ on: true, marginPct: 2, checkMinutes: 5 });
+  g.deck.configure({ on: true, checkMinutes: 5 });
   await g.run(40);
   assert.equal(g.switches().length, 0);
   assert.equal(g.deck.summary().state, "switching");
@@ -139,7 +147,7 @@ test("Em combate (centroLivreEm no futuro): espera a trava abrir", async () => {
 
 test("Logo depois de entrar numa área (trocaLivreEm): espera o jogo liberar", async () => {
   const g = game();
-  g.deck.configure({ on: true, marginPct: 2, checkMinutes: 5 });
+  g.deck.configure({ on: true, checkMinutes: 5 });
   g.socket.emit({ t: "batalha", ev: [{ k: "hunt", nome: "A", trocaLivreEm: T0 + 90_000 }] });
   await g.run(60);
   assert.equal(g.switches().length, 0);
@@ -152,7 +160,7 @@ test("Logo depois de entrar numa área (trocaLivreEm): espera o jogo liberar", a
 
 test("Recusa com params.s: espera o pedido e tenta de novo, sem pedir mais de uma vez a cada 5 s", async () => {
   const g = game();
-  g.deck.configure({ on: true, marginPct: 2, checkMinutes: 5 });
+  g.deck.configure({ on: true, checkMinutes: 5 });
   await g.run(21);
   assert.equal(g.switches().length, 1);
   g.socket.emit({ t: "erro", chave: "mapa.travaCombate", params: { s: 12 } });
@@ -169,7 +177,7 @@ test("Recusa com params.s: espera o pedido e tenta de novo, sem pedir mais de um
 
 test("Hunt atual fora do ranking: vai para a melhor", async () => {
   const g = game({ eu: { huntSlug: "evento" } });
-  g.deck.configure({ on: true, marginPct: 2, checkMinutes: 5 });
+  g.deck.configure({ on: true, checkMinutes: 5 });
   await g.run(21);
   assert.deepEqual(g.switches().map((m) => m.slug), ["b"]);
 });
@@ -186,7 +194,7 @@ test("Fora de hunt comum (Centro, Safari, Torre, arena, Místico, Casa): não me
   ];
   for (const eu of places) {
     const g = game({ eu });
-    g.deck.configure({ on: true, marginPct: 2, checkMinutes: 5 });
+    g.deck.configure({ on: true, checkMinutes: 5 });
     await g.run(400);
     assert.equal(g.sent.length, 0, JSON.stringify(eu));
     assert.equal(g.deck.summary().state, "away", JSON.stringify(eu));
@@ -195,7 +203,7 @@ test("Fora de hunt comum (Centro, Safari, Torre, arena, Místico, Casa): não me
 
 test("Saiu da hunt com a troca pendente: cancela", async () => {
   const g = game({ eu: { huntSlug: "a", centroLivreEm: T0 + 600_000 } });
-  g.deck.configure({ on: true, marginPct: 2, checkMinutes: 5 });
+  g.deck.configure({ on: true, checkMinutes: 5 });
   await g.run(21);
   assert.equal(g.deck.summary().state, "switching");
   g.pih.eu = { huntSlug: "a", noCentro: true };
@@ -206,14 +214,14 @@ test("Saiu da hunt com a troca pendente: cancela", async () => {
 
 test("Sem a extensão, ou com o ranking quebrando: avisa e não manda nada", async () => {
   const missing = game({ extension: false });
-  missing.deck.configure({ on: true, marginPct: 2, checkMinutes: 5 });
+  missing.deck.configure({ on: true, checkMinutes: 5 });
   await missing.run(400);
   assert.equal(missing.sent.length, 0);
   assert.equal(missing.deck.summary().state, "error");
 
   const broken = game();
   broken.pih.throws = true;
-  broken.deck.configure({ on: true, marginPct: 2, checkMinutes: 5 });
+  broken.deck.configure({ on: true, checkMinutes: 5 });
   await broken.run(30);
   assert.equal(broken.sent.length, 0);
   assert.equal(broken.deck.summary().state, "error");
@@ -232,7 +240,7 @@ test("evaluate devolve a decisão sem mandar nada", async () => {
 
 test("Nunca manda nada além de hunt.select (nem desistir, nem ir ao Centro)", async () => {
   const g = game();
-  g.deck.configure({ on: true, marginPct: 2, checkMinutes: 1 });
+  g.deck.configure({ on: true, checkMinutes: 1 });
   for (let i = 0; i < 5; i++) {
     await g.run(70);
     g.socket.emit({ t: "erro", chave: "hunt.trocaEspera", params: { s: 3 } });

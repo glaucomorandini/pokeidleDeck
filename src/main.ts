@@ -40,7 +40,6 @@ type AutoHunt = {
   on: boolean;
   state: "off" | "waiting" | "away" | "hunting" | "switching" | "error";
   reason: string;
-  marginPct: number | null;
   checkMinutes: number | null;
   current?: HuntBrief | null;
   best?: HuntBrief | null;
@@ -145,7 +144,7 @@ function autoHuntState(pane: Pane): { className: string; label: string; title: s
     return {
       className: "",
       label: "Auto hunt",
-      title: "Auto hunt desligado: clique para ligar. Leva a conta para a melhor hunt por XP/h da extensão /hunt quando ela rende pelo menos 2% a mais (confere a cada 5 min, só troca quando o jogo deixa e nunca desiste da hunt)",
+      title: "Auto hunt desligado: clique para ligar. Leva a conta para a melhor hunt por XP/h da extensão /hunt sempre que ela rende mais que a atual (confere a cada 5 min, só troca quando o jogo deixa e nunca desiste da hunt)",
     };
   }
   const a = reports.get(pane.id)?.autoHunt;

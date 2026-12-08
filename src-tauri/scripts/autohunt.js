@@ -1,5 +1,5 @@
 // O auto hunt do deck: a cada checagem, pede à extensão /hunt o ranking por XP/h do pokémon em campo e, se a
-// melhor hunt liberada render pelo menos a margem a mais que a atual, leva a conta para ela.
+// melhor hunt liberada render mais que a atual (qualquer ganho: trocar não custa XP), leva a conta para ela.
 //
 // A troca é o mesmo pedido do Mapa do jogo (`hunt.select`), que funciona de dentro de uma hunt: sem passar
 // pelo Centro e sem desistir (desistir é o que custa XP, e este script nunca desiste). Ela só sai quando o
@@ -138,9 +138,8 @@
     if (best.slug === slug) return { ...base, gainPct: 0, decision: 'stay', reason: 'já está na melhor hunt' };
     if (!current) return { ...base, decision: 'switch', reason: 'a hunt atual não está no ranking' };
     const gainPct = (best.xpPokemonH / current.xpPokemonH - 1) * 100;
-    const margin = config?.marginPct ?? 2;
-    if (gainPct + 1e-9 >= margin) return { ...base, gainPct, decision: 'switch', reason: `rende ${pct(gainPct)} de XP/h` };
-    return { ...base, gainPct, decision: 'stay', reason: `a melhor rende só ${pct(gainPct)} (a margem é ${pct(margin)})` };
+    if (gainPct > 1e-9) return { ...base, gainPct, decision: 'switch', reason: `rende ${pct(gainPct)} de XP/h` };
+    return { ...base, gainPct, decision: 'stay', reason: 'a melhor rende o mesmo que a atual' };
   }
 
   async function tick() {
@@ -244,11 +243,9 @@
       note(on ? 'auto hunt ligado' : 'auto hunt desligado');
       error = null;
     }
-    const margin = Number(c.marginPct);
     const minutes = Number(c.checkMinutes);
     config = {
       on,
-      marginPct: Number.isFinite(margin) ? Math.min(50, Math.max(0.5, margin)) : 2,
       checkMinutes: Number.isFinite(minutes) ? Math.min(60, Math.max(1, Math.round(minutes))) : 5,
     };
     if (!on) {
@@ -266,7 +263,6 @@
       configured: !!config,
       on: !!config?.on,
       connected: socket?.readyState === 1,
-      marginPct: config?.marginPct ?? null,
       checkMinutes: config?.checkMinutes ?? null,
       log: log.slice(-30),
     };
