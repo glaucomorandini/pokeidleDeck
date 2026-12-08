@@ -6,24 +6,24 @@
 
 **Até 4 contas do [PokeIdle](https://pokeidle.io) numa janela só, com recompra e lives no automático.**
 
-Multiplataforma: macOS e Windows.
+Disponível para macOS, Windows e Arch Linux.
 
 [![Baixar](https://img.shields.io/github/v/release/darlanhms/pokeidleDeck?label=baixar&color=f0a63a)](https://github.com/darlanhms/pokeidleDeck/releases/latest)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-2a2e37?logo=apple)
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-2a2e37?logo=windows)
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-2a2e37)](LICENSE)
 
-[macOS](#instalar-no-macos) · [Windows](#instalar-no-windows) · [O que faz](#o-que-ele-faz) · [Primeiros passos](#primeiros-passos)
+[macOS](#instalar-no-macos) · [Windows](#instalar-no-windows) · [Arch Linux](#instalar-no-arch-linux) · [O que faz](#o-que-ele-faz) · [Primeiros passos](#primeiros-passos)
 
 </div>
 
 ---
 
-Um app multiplataforma (macOS e Windows) que joga o [PokeIdle](https://pokeidle.io) em até 4 contas ao mesmo tempo,
+Um app multiplataforma que joga o [PokeIdle](https://pokeidle.io) em até 4 contas ao mesmo tempo,
 numa janela só, e cuida sozinho do que é repetitivo: comprar itens, e assistir às lives da Twitch e da Kick para
 ganhar o bônus do jogo.
 
-É o mesmo app nos dois sistemas, com as mesmas funções; cada um usa o navegador embutido do próprio sistema (WebKit no
+No macOS e no Windows, cada um usa o navegador embutido do próprio sistema (WebKit no
 macOS, WebView2/Edge no Windows). Nasceu como a versão para Mac do
 [PokeIdleMulti](https://github.com/artbruno35/PokeIdleMulti), que é só para Windows.
 
@@ -62,6 +62,22 @@ O jogo dá bônus de XP, captura e shiny em troca dos pontos dos canais dos stre
 - Resgata em um clique o bônus que você escolher, no pacote que quiser (1h, 3h, 5h ou 10h), ou resgata
   sozinho. Também pega o baú de pontos da Twitch.
 - Bloqueia os anúncios das lives.
+
+## Instalar no Arch Linux
+
+No Arch x86_64 com `base-devel` instalado, abra um terminal na raiz deste checkout e rode:
+
+```sh
+cd packaging/arch
+makepkg -si
+```
+
+Abra **PokeIdle Deck** pelo lançador de aplicativos. Entre na primeira conta,
+clique em **Nova conta** mais três vezes e faça um login diferente em cada painel.
+Escolha **Grade** para ver as quatro juntas. Cada conta tem um perfil persistente,
+inclusive ao renomear ou trocar os painéis de lugar. A edição Linux usa WebKitGTK
+e inclui os controles de jogo, Eco e recompra. Lives e o medidor de RAM estão
+disponíveis nas edições macOS e Windows.
 
 ## Instalar no macOS
 
@@ -127,6 +143,18 @@ npm run tauri dev
 ```
 
 Testes: `npm test` e `cargo test` em `src-tauri`. Os autotestes que abrem o app estão em `SPIKE.md`.
+
+Para testar a grade no desktop Linux com perfis temporários:
+
+```sh
+npm ci
+npm run build
+cargo build --locked --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol
+python3 tests/linux-grid.py src-tauri/target/debug/pokeidle-deck
+```
+
+O teste abre quatro páginas locais, confere o tamanho dos painéis e os dados de cada conta,
+reinicia o app e verifica restauração e exclusão.
 
 Para lançar uma versão, suba uma tag `v*`. O GitHub Actions (`.github/workflows/release.yml`) roda os testes,
 gera o `.dmg` universal do macOS e o instalador `.exe` do Windows, e publica os dois no Release:

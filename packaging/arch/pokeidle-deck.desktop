@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=PokeIdle Deck
+Exec=pokeidle-deck
+Icon=pokeidle-deck
+Categories=Game;
+Terminal=false

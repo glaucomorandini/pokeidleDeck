@@ -2601,6 +2601,7 @@ version = "0.1.0"
 dependencies = [
  "block2",
  "chrono",
+ "gtk",
  "libc",
  "native-tls",
  "objc2",
@@ -2617,6 +2618,7 @@ dependencies = [
  "tokio",
  "ureq",
  "uuid",
+ "webkit2gtk",
  "webview2-com",
  "windows",
  "zip",

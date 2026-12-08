@@ -17,6 +17,7 @@ type Pane = {
 };
 type LayoutMode = "grid" | "columns" | "focus";
 type DeckView = {
+  linux: boolean;
   panes: Pane[];
   layout: LayoutMode;
   zoom: number;
@@ -140,6 +141,7 @@ function onContextMenu(node: HTMLElement, id: string) {
 }
 
 function renderTop(v: DeckView) {
+  document.body.classList.toggle("linux", v.linux);
   $("#top").style.height = `${v.topBar}px`;
   $("#bottom").style.height = `${v.bottomBar}px`;
   for (const button of document.querySelectorAll<HTMLButtonElement>(".layouts button")) {

@@ -236,6 +236,7 @@ pub fn account_menu(app: AppHandle, window: Window, id: Uuid) -> Result<(), Stri
         .state::<Deck>()
         .read(|c| c.layout == LayoutMode::Focus && c.focused == Some(id));
     let entry = |action: &str, text: &str, enabled: bool| item(&app, format!("acc:{action}:{id}"), text, enabled, None);
+    #[cfg(not(target_os = "linux"))]
     let lives_on = app.state::<Deck>().read(|c| c.lives_accounts().contains(&id));
     let swap_submenu = || -> tauri::Result<Submenu<Wry>> {
         let submenu = Submenu::new(&app, "Trocar de lugar com", accounts.len() > 1)?;
@@ -259,7 +260,9 @@ pub fn account_menu(app: AppHandle, window: Window, id: Uuid) -> Result<(), Stri
                 &entry("mute", if account.muted { "Ligar o som" } else { "Desligar o som" }, true)?,
                 &entry("rename", "Renomear…", true)?,
                 &entry("restock", "Recompra…", true)?,
+                #[cfg(not(target_os = "linux"))]
                 &CheckMenuItem::with_id(&app, format!("lives:toggle:{id}"), "Lives da Twitch/Kick nesta conta", true, lives_on, None::<&str>)?,
+                #[cfg(not(target_os = "linux"))]
                 &entry("lives", "Lives desta conta…", lives_on)?,
                 &entry("power", if account.off { "Ligar esta conta" } else { "Desligar esta conta (fica no deck, sem rodar nada)" }, true)?,
                 &PredefinedMenuItem::separator(&app)?,
@@ -316,11 +319,13 @@ pub fn dispatch(app: &AppHandle, action: &str) {
                 }
                 "inspect" => accounts::inspect(app, id),
                 "restock" => automation::open_restock(app, id),
+                #[cfg(not(target_os = "linux"))]
                 "lives" => crate::central::open(app, Some(id)),
                 "remove" => accounts::confirm_remove(app, id),
                 _ => {}
             }
         }
+        #[cfg(not(target_os = "linux"))]
         (Some("lives"), Some(verb)) => lives_action(app, verb, rest.unwrap_or_default()),
         // Adicionar e restaurar criam webview e janela: ver `deck::create_pages`.
         (Some("deck"), Some("add")) => {
@@ -362,6 +367,7 @@ pub fn dispatch(app: &AppHandle, action: &str) {
             deck::refresh(app);
         }
         (Some("deck"), Some("fullscreen")) => toggle_fullscreen(app),
+        #[cfg(not(target_os = "linux"))]
         (Some("deck"), Some("lives")) => crate::central::open(app, None),
         (Some("deck"), Some("focus")) => {
             let index = rest.and_then(|r| r.parse::<usize>().ok()).and_then(|n| n.checked_sub(1));

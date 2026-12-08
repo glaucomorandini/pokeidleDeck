@@ -14,11 +14,34 @@
     }
     return parts.length ? 'body > ' + parts.join(' > ') : 'body';
   };
+  // Caixa de marcar (ou o rótulo dela): repetir o clique inverteria cada conta a partir do próprio estado,
+  // e quem estava diferente ficaria ao contrário. Vai o estado final, depois que o clique termina, e uma
+  // vez só (o clique no rótulo também chega como clique na caixa).
+  const toggleOf = (el) => {
+    const box = el instanceof HTMLLabelElement ? el.control : el;
+    return box instanceof HTMLInputElement && (box.type === 'checkbox' || box.type === 'radio') ? box : null;
+  };
+  const pending = new WeakSet();
   addEventListener('click', (e) => {
     if (!e.isTrusted || !(e.target instanceof Element)) return;
     const invoke = window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke;
     if (typeof invoke !== 'function') return;
     const el = e.target.closest(clickable) || e.target;
+    const box = toggleOf(el);
+    if (box) {
+      if (pending.has(box)) return;
+      pending.add(box);
+      setTimeout(() => {
+        pending.delete(box);
+        const label = box.labels && box.labels[0];
+        const click = {
+          path: box.id ? '#' + CSS.escape(box.id) : pathOf(box), tag: 'input', text: textOf(label || box),
+          fx: 0.5, fy: 0.5, checked: box.checked,
+        };
+        invoke('account_click', { click }).catch(() => { });
+      }, 0);
+      return;
+    }
     const r = el.getBoundingClientRect();
     const click = {
       path: pathOf(el), tag: el.tagName.toLowerCase(), text: textOf(el),

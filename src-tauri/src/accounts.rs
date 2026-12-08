@@ -51,7 +51,10 @@ pub fn spawn(window: &Window, account: &Account) -> tauri::Result<Webview> {
     let page = Page { autoplay: false, keep_running_hidden: true, block_ads: false };
     let reduce_motion = window.app_handle().state::<Deck>().read(|c| c.reduce_motion);
     let motion = automation::MOTION_JS.replace("__DECK_REDUCE_MOTION__", if reduce_motion { "true" } else { "false" });
-    let builder = WebviewBuilder::new(label(&id), WebviewUrl::External(GAME_URL.parse().unwrap()));
+    let url = GAME_URL.parse().unwrap();
+    #[cfg(all(target_os = "linux", debug_assertions))]
+    let url = crate::linux_selftest::fixture_url().unwrap_or(url);
+    let builder = WebviewBuilder::new(label(&id), WebviewUrl::External(url));
     let builder = webkit::prepare(window.app_handle(), builder, Some(id), page)
         .background_throttling(BackgroundThrottlingPolicy::Disabled)
         .initialization_script(KEYS_JS)
@@ -92,12 +95,14 @@ pub fn spawn(window: &Window, account: &Account) -> tauri::Result<Webview> {
             return NewWindowResponse::Deny;
         }
         let label = format!("popup-{}-{}", id.simple(), POPUPS.fetch_add(1, Ordering::Relaxed));
-        let result = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External("about:blank".parse().unwrap()))
+        let popup = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External("about:blank".parse().unwrap()))
             .title(url.host_str().unwrap_or("PokeIdle"))
             .inner_size(1000.0, 780.0)
             .center()
-            .window_features(features)
-            .on_document_title_changed(|window, title| {
+            .window_features(features);
+        #[cfg(target_os = "linux")]
+        let popup = popup.data_directory(webkit::store_dir(&app, id));
+        let result = popup.on_document_title_changed(|window, title| {
                 let _ = window.set_title(&title);
             })
             .build();
@@ -110,6 +115,8 @@ pub fn spawn(window: &Window, account: &Account) -> tauri::Result<Webview> {
         }
     });
     let webview = window.add_child(builder, LogicalPosition::new(0.0, 0.0), LogicalSize::new(10.0, 10.0))?;
+    #[cfg(target_os = "linux")]
+    webkit::attach_to_deck(&webview)?;
     webkit::attach(&webview, page);
     if account.muted {
         webkit::set_page_muted(&webview, true);
@@ -181,13 +188,29 @@ pub fn remove(app: &AppHandle, id: Uuid, delete_data: bool) {
         Some(account)
     });
     let Some(account) = removed else { return };
+    #[cfg(target_os = "linux")]
+    {
+        let prefix = format!("popup-{}-", id.simple());
+        for (label, window) in app.windows() {
+            if label.starts_with(&prefix) {
+                let _ = window.close();
+            }
+        }
+    }
     if let Some(webview) = webview(app, id) {
+        #[cfg(target_os = "linux")]
+        if delete_data {
+            if let Err(err) = webview.clear_all_browsing_data() {
+                eprintln!("[deck] limpeza do perfil {id}: {err}");
+            }
+        }
         webkit::close_page(&webview);
         let _ = webview.close();
     }
     deck.forget(id);
     lives::close(app, id);
     deck::refresh(app);
+    #[cfg(not(target_os = "linux"))]
     if delete_data {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
@@ -257,6 +280,7 @@ pub fn set_off(app: &AppHandle, id: Uuid, off: bool) {
         deck.set_runtime(id, |r| *r = Default::default());
         lives::close(app, id);
     } else {
+        #[cfg(not(target_os = "linux"))]
         if deck.read(|c| c.lives_accounts().contains(&id)) {
             lives::open(app, id);
         }
@@ -312,7 +336,7 @@ pub fn confirm_remove(app: &AppHandle, id: Uuid) {
     let handle = app.clone();
     app.dialog()
         .message(format!(
-            "Remover \"{}\" do deck?\n\nApagar os dados tira o login e os cookies dessa conta deste Mac. \
+            "Remover \"{}\" do deck?\n\nApagar os dados tira o login e os cookies dessa conta deste dispositivo. \
              Mantendo, ela volta com o login em Contas → Restaurar conta removida.",
             account.name
         ))
@@ -351,6 +375,7 @@ pub async fn account_report(app: AppHandle, webview: Webview, report: serde_json
     if let Some(id) = id_from_label(webview.label()) {
         app.state::<Deck>().set_report(id, report.clone());
         automation::on_report(&app, id, &report);
+        #[cfg(not(target_os = "linux"))]
         crate::official::on_report(&app, &report);
         let _ = app.emit_to("deck", "report", serde_json::json!({ "id": id, "report": report }));
     }

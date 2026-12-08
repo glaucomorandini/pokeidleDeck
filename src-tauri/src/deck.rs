@@ -42,6 +42,8 @@ pub struct Runtime {
 }
 
 pub struct Deck {
+    #[cfg(target_os = "linux")]
+    pub content_size: Mutex<Option<LogicalSize<f64>>>,
     config: Mutex<DeckConfig>,
     path: PathBuf,
     reports: Mutex<HashMap<Uuid, serde_json::Value>>,
@@ -119,6 +121,7 @@ pub struct PaneView {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeckView {
+    pub linux: bool,
     pub panes: Vec<PaneView>,
     pub layout: LayoutMode,
     pub zoom: f64,
@@ -181,6 +184,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     config.save(&path)?;
     let (accounts, bounds, maximized) = (config.accounts.clone(), config.window, config.maximized);
     app.manage(Deck {
+        #[cfg(target_os = "linux")]
+        content_size: Mutex::default(),
         config: Mutex::new(config),
         path,
         reports: Mutex::default(),
@@ -200,11 +205,15 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         None => builder.inner_size(DEFAULT_SIZE.0, DEFAULT_SIZE.1).center(),
     };
     let window = builder.build()?;
-    window.add_child(
+    let shell = window.add_child(
         WebviewBuilder::new("deck", WebviewUrl::App("index.html".into())),
         LogicalPosition::new(0.0, 0.0),
         LogicalSize::new(DEFAULT_SIZE.0, DEFAULT_SIZE.1),
     )?;
+    #[cfg(target_os = "linux")]
+    crate::webkit::attach_to_deck(&shell)?;
+    #[cfg(not(target_os = "linux"))]
+    let _ = shell;
     for account in accounts.iter().filter(|a| !a.off) {
         accounts::spawn(&window, account)?;
     }
@@ -293,6 +302,8 @@ pub fn view(app: &AppHandle) -> Option<DeckView> {
     let size = window.inner_size().ok()?.to_logical::<f64>(scale);
     let fullscreen = window.is_fullscreen().unwrap_or(false);
     let deck = app.state::<Deck>();
+    #[cfg(target_os = "linux")]
+    let size = deck.content_size.lock().unwrap().unwrap_or(size);
     let echo = app.state::<crate::automation::Automation>().echo();
     let height = size.height - deck.inset();
     let area = layout::Rect {
@@ -324,6 +335,7 @@ pub fn view(app: &AppHandle) -> Option<DeckView> {
             })
             .collect();
         DeckView {
+            linux: cfg!(target_os = "linux"),
             panes,
             layout: config.layout,
             zoom: config.zoom,
@@ -343,6 +355,13 @@ pub fn view(app: &AppHandle) -> Option<DeckView> {
     }))
 }
 
+fn set_pane_bounds(view: &tauri::Webview, bounds: Rect) {
+    #[cfg(target_os = "linux")]
+    crate::webkit::set_bounds(view, bounds);
+    #[cfg(not(target_os = "linux"))]
+    let _ = view.set_bounds(bounds);
+}
+
 /// Põe cada webview no lugar (ou esconde), aplica o zoom e avisa a página do deck. Main thread.
 pub fn refresh(app: &AppHandle) {
     let Some(window) = main_window(app) else { return };
@@ -351,7 +370,7 @@ pub fn refresh(app: &AppHandle) {
     let Some(view) = view(app) else { return };
     let inset = deck.inset();
     if let Some(webview) = app.get_webview("deck") {
-        let _ = webview.set_bounds(Rect {
+        set_pane_bounds(&webview, Rect {
             position: LogicalPosition::new(0.0, inset).into(),
             size: LogicalSize::new(view.width, view.height).into(),
         });
@@ -360,7 +379,7 @@ pub fn refresh(app: &AppHandle) {
         let Some(webview) = app.get_webview(&accounts::label(&pane.id)) else { continue };
         match pane.rect {
             Some(r) if !pane.off => {
-                let _ = webview.set_bounds(Rect {
+                set_pane_bounds(&webview, Rect {
                     position: LogicalPosition::new(r.x, inset + r.y + HEADER).into(),
                     size: LogicalSize::new(r.w, (r.h - HEADER).max(0.0)).into(),
                 });

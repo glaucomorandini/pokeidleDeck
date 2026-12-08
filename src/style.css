@@ -1534,3 +1534,5 @@ body.central {
   opacity: 0.35;
   cursor: default;
 }
+
+.linux :is(#memory, #lives, #lives-status, #kick, #bottom .divider) { display: none; }

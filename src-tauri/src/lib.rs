@@ -1,5 +1,5 @@
-#[cfg(not(any(target_os = "macos", windows)))]
-compile_error!("O PokeIdle Deck roda no macOS 14+ e no Windows 10/11.");
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+compile_error!("O PokeIdle Deck roda no macOS, Windows e Linux.");
 
 mod accounts;
 mod automation;
@@ -15,6 +15,7 @@ mod layout;
 mod live_check;
 mod lives;
 mod lives_config;
+#[cfg(not(target_os = "linux"))]
 mod memory;
 mod hunt;
 mod official;
@@ -24,13 +25,21 @@ mod menus;
 mod prompt;
 #[cfg(target_os = "macos")]
 mod selftest;
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(target_os = "linux", debug_assertions))]
+mod linux_selftest;
+#[cfg(all(target_os = "linux", debug_assertions))]
+use linux_selftest as selftest;
+#[cfg(not(any(target_os = "macos", all(target_os = "linux", debug_assertions))))]
 #[path = "selftest_stub.rs"]
 mod selftest;
 #[cfg(target_os = "macos")]
 mod webkit;
 #[cfg(windows)]
 #[path = "webview2.rs"]
+mod webkit;
+
+#[cfg(target_os = "linux")]
+#[path = "webkitgtk.rs"]
 mod webkit;
 
 use tauri::Manager;
@@ -99,7 +108,9 @@ pub fn run() {
             hunt::load(handle);
             deck::setup(handle)?;
             hunt::update_later(handle);
+            #[cfg(not(target_os = "linux"))]
             memory::start(handle);
+            #[cfg(not(target_os = "linux"))]
             if std::env::var_os("DECK_SELFTEST").is_none() {
                 let handle = handle.clone();
                 tauri::async_runtime::spawn(async move {

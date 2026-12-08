@@ -141,19 +141,29 @@ pub struct Click {
     pub text: String,
     pub fx: f64,
     pub fy: f64,
+    /// Numa caixa de marcar, o estado em que ela ficou: as outras contas vão para ele, sem inverter.
+    #[serde(default)]
+    pub checked: Option<bool>,
 }
 
 // O mesmo do original: acha o botão pelo caminho e pelo texto (ou o único com esse texto) e clica nele
 // com a sequência de eventos de um mouse. Devolve false se a conta está numa tela sem esse botão.
+// Caixa de marcar: acha só pelo caminho (o texto do rótulo muda com o idioma da conta) e só clica se
+// ela está no estado contrário.
 const REPLAY_JS: &str = "const m = CLICK;\n\
     const textOf = el => String(el.getAttribute('aria-label') || el.getAttribute('title') || el.innerText || el.value || '').trim().replace(/\\s+/g, ' ').slice(0, 80);\n\
     let el = null;\n\
     try { el = document.querySelector(m.path); } catch (e) { }\n\
-    if (el && textOf(el) !== m.text) el = null;\n\
-    if (!el && m.text) {\n\
-      let same = [];\n\
-      try { same = [...document.querySelectorAll(m.tag)].filter(c => textOf(c) === m.text); } catch (e) { }\n\
-      if (same.length === 1) el = same[0];\n\
+    if (typeof m.checked === 'boolean') {\n\
+      if (!(el instanceof HTMLInputElement) || (el.type !== 'checkbox' && el.type !== 'radio')) return false;\n\
+      if (el.checked === m.checked) return true;\n\
+    } else {\n\
+      if (el && textOf(el) !== m.text) el = null;\n\
+      if (!el && m.text) {\n\
+        let same = [];\n\
+        try { same = [...document.querySelectorAll(m.tag)].filter(c => textOf(c) === m.text); } catch (e) { }\n\
+        if (same.length === 1) el = same[0];\n\
+      }\n\
     }\n\
     if (!el) return false;\n\
     const r = el.getBoundingClientRect();\n\
@@ -185,6 +195,7 @@ pub async fn echo_from(app: &AppHandle, source: Uuid, click: Click) {
         text: click.text.chars().take(80).collect(),
         fx: click.fx.clamp(0.0, 1.0),
         fy: click.fy.clamp(0.0, 1.0),
+        checked: click.checked,
     };
     let script = REPLAY_JS.replace("CLICK", &serde_json::to_string(&click).unwrap_or_default());
     let label = if click.text.is_empty() { "esse botão".to_owned() } else { format!("\"{}\"", click.text) };

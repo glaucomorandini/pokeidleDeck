@@ -1,0 +1,183 @@
+//! Teste de integração do backend GTK com uma página local. Executado por tests/linux-grid.py.
+use crate::{
+    accounts,
+    deck::{self, Deck},
+    webkit,
+};
+use std::time::Duration;
+use tauri::{AppHandle, Manager, Url};
+use uuid::Uuid;
+
+pub fn fixture_url() -> Option<Url> {
+    std::env::var_os("DECK_DATA_DIR")?;
+    if std::env::var("DECK_SELFTEST").ok()? == "live" {
+        return None;
+    }
+    let port = std::env::var("DECK_TEST_PORT").ok()?.parse::<u16>().ok()?;
+    format!("http://127.0.0.1:{port}/").parse().ok()
+}
+
+pub fn start(app: AppHandle, phase: String) {
+    tauri::async_runtime::spawn(async move {
+        match run(&app, &phase).await {
+            Ok(()) => app.exit(0),
+            Err(err) => {
+                eprintln!("[selftest] {phase}: {err}");
+                app.exit(1);
+            }
+        }
+    });
+}
+
+async fn main_thread<T: Send + 'static>(
+    app: &AppHandle,
+    f: impl FnOnce(&AppHandle) -> T + Send + 'static,
+) -> Result<T, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(f(&handle));
+    })
+    .map_err(|e| e.to_string())?;
+    rx.await.map_err(|e| e.to_string())
+}
+
+async fn eval(app: &AppHandle, id: Uuid, script: &str) -> Result<serde_json::Value, String> {
+    let view = app
+        .get_webview(&accounts::label(&id))
+        .ok_or("missing pane")?;
+    let value = webkit::call_async(&view, script, Duration::from_secs(5)).await?;
+    serde_json::from_str(&value).map_err(|e| e.to_string())
+}
+
+async fn run(app: &AppHandle, phase: &str) -> Result<(), String> {
+    if phase == "live" {
+        if std::env::var_os("DECK_DATA_DIR").is_none() {
+            return Err("use a temporary DECK_DATA_DIR".into());
+        }
+        main_thread(app, |app| {
+            for _ in 0..3 {
+                accounts::add(app);
+            }
+        })
+        .await?;
+        let deck = app.state::<Deck>();
+        for _ in 0..60 {
+            let count = deck
+                .accounts()
+                .iter()
+                .filter(|a| {
+                    deck.last_report(a.id).is_some_and(|r| {
+                        r["url"]
+                            .as_str()
+                            .is_some_and(|s| s.starts_with("https://pokeidle.io/"))
+                    })
+                })
+                .count();
+            if count == 4 {
+                println!("[selftest] four live game panes reporting");
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        return Err("did not receive reports from all four game pages".into());
+    }
+    fixture_url().ok_or("use tests/linux-grid.py with temporary profiles")?;
+    if phase == "seed" {
+        main_thread(app, |app| {
+            for _ in 0..3 {
+                accounts::add(app);
+            }
+        })
+        .await?;
+    }
+    let accounts = app.state::<Deck>().accounts();
+    let count = if phase == "purge" { 3 } else { 4 };
+    if accounts.len() != count {
+        return Err(format!("expected {count} accounts"));
+    }
+    for account in &accounts {
+        let id = account.id;
+        for _ in 0..100 {
+            if eval(app, id, "return document.title").await.ok() == Some("Deck fixture".into()) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        if phase == "seed" {
+            eval(app, id, &format!("localStorage.marker='{id}'; document.cookie='marker={id}; max-age=3600; path=/';")).await?;
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let shell = app.get_webview("deck").ok_or("missing shell")?;
+    let headers = webkit::call_async(
+        &shell,
+        "return document.querySelector('#panes').children.length",
+        Duration::from_secs(5),
+    )
+    .await?;
+    if headers != count.to_string() {
+        return Err(format!("expected {count} visible headers, found {headers}"));
+    }
+    for account in &accounts {
+        let id = account.id;
+        let result = eval(
+            app,
+            id,
+            "return [document.title, localStorage.marker, document.cookie, window.ticks > 0]",
+        )
+        .await?;
+        if result != serde_json::json!(["Deck fixture", id, format!("marker={id}"), true]) {
+            return Err(format!("profile {id}: {result}"));
+        }
+        let pane = deck::view(app)
+            .ok_or("missing deck")?
+            .panes
+            .into_iter()
+            .find(|p| p.id == id)
+            .unwrap();
+        let rect = pane.rect.ok_or("invisible pane")?;
+        let size = eval(app, id, "return [innerWidth, innerHeight]").await?;
+        let fits =
+            |i: usize, expected: f64| size[i].as_f64().is_some_and(|n| (n - expected).abs() <= 2.);
+        if !fits(0, rect.w) || !fits(1, rect.h - deck::HEADER) {
+            return Err(format!("pane {id}: {size}, expected {rect:?}"));
+        }
+    }
+    let first = accounts[0].id;
+    let last = accounts.last().unwrap().id;
+    match phase {
+        "seed" => main_thread(app, move |app| accounts::swap(app, first, last)).await?,
+        "restore" => {
+            main_thread(app, move |app| {
+                accounts::remove(app, first, false);
+                accounts::restore(app, first);
+            })
+            .await?;
+            for _ in 0..100 {
+                if eval(app, first, "return localStorage.marker").await.ok()
+                    == Some(first.to_string().into())
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            if eval(app, first, "return document.cookie").await? != format!("marker={first}") {
+                return Err("restore lost cookie".into());
+            }
+            main_thread(app, move |app| accounts::remove(app, first, true)).await?;
+        }
+        "purge" => {
+            if std::fs::read_dir(deck::data_dir(app).join("profiles"))
+                .map_err(|e| e.to_string())?
+                .count()
+                != 3
+            {
+                return Err("deleted profile still present".into());
+            }
+        }
+        _ => return Err("unknown phase".into()),
+    }
+    println!("[selftest] {phase} OK ({count} profiles)");
+    Ok(())
+}

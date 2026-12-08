@@ -442,6 +442,7 @@ async fn automations(app: &AppHandle, report: &mut Report) {
         text: "Teste do eco".into(),
         fx: 0.5,
         fy: 0.5,
+        checked: None,
     };
     crate::automation::echo_from(app, a, click.clone()).await;
     tokio::time::sleep(Duration::from_millis(800)).await;
