@@ -1718,3 +1718,64 @@ body.dialog label.stack input {
 .sniper-event.ignored {
   border-left-color: var(--warn);
 }
+.cat-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cat-chips button {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.cat-chips button[aria-pressed="true"],
+.cat-chips button[aria-pressed="true"]:hover {
+  background: var(--active);
+  border-color: var(--active);
+}
+.pick-list {
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid #343945;
+  border-radius: 8px;
+  background: var(--back);
+}
+.pick-list .info {
+  padding: 10px 12px;
+}
+.pick-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: auto;
+  min-height: 34px;
+  padding: 5px 10px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--soft);
+  text-align: left;
+  font-weight: 600;
+}
+.pick-row:hover {
+  background: var(--chip);
+}
+.pick-row[aria-selected="true"],
+.pick-row[aria-selected="true"]:hover {
+  background: var(--active);
+  color: var(--text);
+}
+.pick-row img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.pick-row .cat {
+  margin-left: auto;
+  color: var(--faint);
+  font-size: 11.5px;
+  font-weight: 400;
+}

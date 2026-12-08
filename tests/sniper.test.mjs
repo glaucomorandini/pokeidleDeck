@@ -56,11 +56,13 @@ function game() {
     fetch: async (url) => ({
       ok: true,
       json: async () =>
-        url.endsWith("items.json")
-          ? { items: [{ id: 50, name: "Fire Stone", category: "pedra" }] }
-          : url.endsWith("creatures.json")
-            ? { creatures: [{ pokeId: 25, name: "Pikachu" }] }
-            : {},
+        url.endsWith("items-icons.json")
+          ? { 50: "site/assets/items/fire_stone.gif" }
+          : url.endsWith("items.json")
+            ? { items: [{ id: 50, name: "Fire Stone", category: "stone" }, { id: 1, name: "Air Tank", category: "loot" }] }
+            : url.endsWith("creatures.json")
+              ? { creatures: [{ pokeId: 25, name: "Pikachu" }] }
+              : {},
     }),
     __TAURI_INTERNALS__: { invoke: async (cmd, args) => calls.push({ cmd, args }) },
   };
@@ -179,14 +181,18 @@ test("Anúncio de uma conta do deck não vira ordem", async () => {
   assert.equal(g.orders().length, 0);
 });
 
-test("A consultora manda o catálogo de itens e espécies uma vez", async () => {
+test("A consultora manda o catálogo do Mercado (com categoria e ícone) e as espécies, uma vez", async () => {
   const g = game();
+  g.socket.emit({ t: "welcome", estado: {}, mercado: { catalogo: [{ id: 50, nome: "Fire Stone", categoria: "stone" }, { id: 900, nome: "Casa Rústica", categoria: "casa" }] } });
   g.deck.configure(scanner([pokeRule()]));
   await g.advance(5_000);
   const catalogs = g.calls.filter((c) => c.cmd === "sniper_catalog");
   assert.equal(catalogs.length, 1);
   const catalog = JSON.parse(JSON.stringify(catalogs[0].args.catalog));
-  assert.deepEqual(catalog.items, [{ id: 50, name: "Fire Stone", category: "pedra" }]);
+  assert.deepEqual(catalog.items, [
+    { id: 50, name: "Fire Stone", category: "stone", icon: "https://pokeidle.io/assets/site/assets/items/fire_stone.gif" },
+    { id: 900, name: "Casa Rústica", category: "casa", icon: null },
+  ], "só os itens do Mercado (o Air Tank do items.json fica de fora)");
   assert.deepEqual(catalog.species, [{ id: 25, name: "Pikachu" }]);
 });
 

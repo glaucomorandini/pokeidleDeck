@@ -43,10 +43,11 @@
               <button type="button" data-kind="pokemon" aria-pressed="false">Pokémon</button>
             </div>
           </div>
+          <div class="cat-chips" id="cats" role="group" aria-label="Categoria"></div>
           <label class="stack"><span id="search-label">Item</span>
-            <input id="search" list="catalog" autocomplete="off" />
+            <input id="search" autocomplete="off" />
           </label>
-          <datalist id="catalog"></datalist>
+          <div class="pick-list" id="pick-list" role="listbox" aria-label="Escolher"></div>
           <div class="row" id="poke-filters" hidden>
             <label class="check"><input type="checkbox" id="shiny" /> Shiny</label>
             <label class="check"><input type="checkbox" id="p5" /> P5</label>

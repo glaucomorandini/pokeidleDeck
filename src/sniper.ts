@@ -27,7 +27,8 @@ type Config = {
   rules: Rule[];
 };
 type Account = { id: string; name: string; off: boolean; connected: boolean; nick: string | null };
-type Catalog = { items: { id: number; name: string; category?: string | null }[]; species: { id: number; name: string }[] };
+type CatalogItem = { id: number; name: string; category?: string | null; icon?: string | null };
+type Catalog = { items: CatalogItem[]; species: { id: number; name: string }[] };
 type Scan = { scanner?: boolean; scans?: number; offers?: number; matched?: number; lastScanAt?: number; tfaBlocked?: boolean } | null;
 type Order = { offerId?: string; name?: string; qty?: number; price?: number; currency?: string };
 type Entry = { at: number; kind: string; accountName?: string; detail?: string; order?: Order };
@@ -44,6 +45,16 @@ const readCount = (input: HTMLInputElement) => {
 
 let info: Info | null = null;
 let kind: "item" | "pokemon" = "item";
+let category = "";
+let picked: { id: number; name: string } | null = null;
+
+// As categorias do filtro do Mercado do jogo, na ordem dele.
+const CATEGORIES: [string, string][] = [
+  ["", "Todas"], ["stone", "Pedras"], ["fragment", "Fragmentos"], ["boss", "Boss Tokens"], ["casa", "Casas"],
+  ["bicicleta", "Bicicletas"], ["ticket", "Tickets"],
+];
+const categoryName = (c: string | null | undefined) => CATEGORIES.find(([k]) => k === c)?.[1] ?? (c ? c[0].toUpperCase() + c.slice(1) : "");
+const LIST_MAX = 200;
 
 const KINDS: Record<string, string> = {
   simulated: "Simulado",
@@ -72,12 +83,59 @@ function fillSelect(select: HTMLSelectElement, options: [string, string][], valu
   if (document.activeElement !== select) select.value = value;
 }
 
-function fillCatalog() {
-  const list = kind === "item" ? info?.catalog?.items ?? [] : info?.catalog?.species ?? [];
-  const datalist = $("catalog");
-  if (datalist.dataset.kind === kind && datalist.childElementCount === list.length) return;
-  datalist.dataset.kind = kind;
-  datalist.replaceChildren(...list.map((x) => new Option(`#${x.id}`, x.name)));
+/** As categorias (só nos itens), a busca e a lista: um clique escolhe. */
+function renderPicker() {
+  const items = info?.catalog?.items ?? [];
+  const cats = $("cats");
+  cats.hidden = kind !== "item";
+  if (kind === "item") {
+    const present = new Set(items.map((i) => i.category ?? ""));
+    const extra = [...present].filter((c) => c && !CATEGORIES.some(([k]) => k === c)).sort();
+    const options = [...CATEGORIES.filter(([k]) => !k || present.has(k)), ...extra.map((c): [string, string] => [c, categoryName(c)])];
+    cats.replaceChildren(
+      ...options.map(([k, label]) => {
+        const b = Object.assign(document.createElement("button"), { type: "button", textContent: label });
+        b.setAttribute("aria-pressed", String(k === category));
+        b.onclick = () => {
+          category = k;
+          renderPicker();
+        };
+        return b;
+      }),
+    );
+  }
+  const query = $<HTMLInputElement>("search").value.trim().toLowerCase();
+  const host = $("pick-list");
+  if (!info?.catalog) {
+    host.replaceChildren(Object.assign(document.createElement("p"), { className: "info", textContent: "A lista chega quando o sniper liga com uma conta no jogo. Dá para digitar o número (#123)." }));
+    return;
+  }
+  type Row = { id: number; name: string; category?: string | null; icon?: string | null };
+  const source: Row[] = kind === "item" ? items.filter((i) => !category || (i.category ?? "") === category) : info.catalog.species;
+  const rows = source
+    .filter((x) => !query || x.name.toLowerCase().includes(query) || `#${x.id}` === query)
+    .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"))
+    .slice(0, LIST_MAX);
+  if (!rows.length) {
+    host.replaceChildren(Object.assign(document.createElement("p"), { className: "info", textContent: "Nada com esse nome." }));
+    return;
+  }
+  host.replaceChildren(
+    ...rows.map((x) => {
+      const b = Object.assign(document.createElement("button"), { type: "button", className: "pick-row" });
+      b.setAttribute("role", "option");
+      b.setAttribute("aria-selected", String(picked?.id === x.id));
+      if (x.icon) b.append(Object.assign(document.createElement("img"), { src: x.icon, alt: "", loading: "lazy" }));
+      b.append(Object.assign(document.createElement("span"), { textContent: x.name }));
+      if (kind === "item") b.append(Object.assign(document.createElement("span"), { className: "cat", textContent: categoryName(x.category) }));
+      b.onclick = () => {
+        picked = { id: x.id, name: x.name };
+        $<HTMLInputElement>("search").value = x.name;
+        renderPicker();
+      };
+      return b;
+    }),
+  );
 }
 
 function ruleText(r: Rule): string {
@@ -190,7 +248,7 @@ function render() {
   $("search-label").textContent = kind === "item" ? "Item" : "Espécie (vazio = qualquer pokémon)";
   $<HTMLInputElement>("search").placeholder = kind === "item" ? "Fire Stone, Boss Token…" : "Pikachu, Dratini…";
   $<HTMLInputElement>("qty").disabled = $<HTMLInputElement>("infinite").checked;
-  fillCatalog();
+  renderPicker();
   renderRules();
   renderFeed();
 }
@@ -199,6 +257,7 @@ function render() {
 function resolve(text: string): { id: number; name: string } | null {
   const t = text.trim();
   if (!t) return null;
+  if (picked && picked.name === t) return picked;
   const byId = /^#?(\d+)$/.exec(t);
   const list = kind === "item" ? info?.catalog?.items ?? [] : info?.catalog?.species ?? [];
   if (byId) {
@@ -242,6 +301,8 @@ function addRule() {
   save((c) => c.rules.push(rule));
   say(`Regra adicionada: ${ruleText(rule)}.`);
   search.value = "";
+  picked = null;
+  renderPicker();
 }
 
 $("on").addEventListener("click", () => save((c) => (c.on = !c.on)));
@@ -259,6 +320,8 @@ for (const b of document.querySelectorAll<HTMLButtonElement>(".mini-tabs button"
   b.addEventListener("click", () => {
     kind = b.dataset.kind === "pokemon" ? "pokemon" : "item";
     $<HTMLInputElement>("search").value = "";
+    category = "";
+    picked = null;
     render();
   });
 }
@@ -287,7 +350,11 @@ listen<Entry>("sniper-log", (e) => {
 listen<Catalog>("sniper-catalog", (e) => {
   if (!info) return;
   info.catalog = e.payload;
-  fillCatalog();
+  renderPicker();
+});
+$("search").addEventListener("input", () => {
+  if (picked && $<HTMLInputElement>("search").value.trim() !== picked.name) picked = null;
+  renderPicker();
 });
 listen<Scan>("sniper-scan", (e) => {
   if (!info) return;

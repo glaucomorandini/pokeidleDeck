@@ -29,7 +29,7 @@
   let socket = null;
   let skew = 0; // Date.now() − servidorAgora
   let config = null;
-  const me = { gold: null, orbs: null, nick: null, extraItems: [] };
+  const me = { gold: null, orbs: null, nick: null, extraItems: [], market: [] };
   // A consultora.
   let nextScan = 0;
   let cycle = 0;
@@ -93,6 +93,8 @@
       if (typeof e.orbs === 'number') me.orbs = e.orbs;
       if (typeof e.nick === 'string') me.nick = e.nick;
       if (t === 'welcome' && Array.isArray(m.itensNossos)) me.extraItems = m.itensNossos;
+      // O catálogo do Mercado (os itens que se anunciam, com a categoria do filtro do jogo).
+      if (t === 'welcome' && Array.isArray(m.mercado?.catalogo)) me.market = m.mercado.catalogo;
     } else if (t === 'market') {
       onMarket(m);
     } else if (t === 'batalha') {
@@ -204,16 +206,35 @@
     });
   }
 
-  /** Os nomes do catálogo do jogo (itens e espécies), uma vez, para a busca do painel do deck. */
+  /** O endereço do ícone de um item, como o jogo monta (`/assets/` + o caminho do items-icons.json). */
+  const iconUrl = (rel) => {
+    if (typeof rel !== 'string' || !rel) return null;
+    if (/^https?:/.test(rel)) return rel;
+    return rel.startsWith('/') ? `${location.origin}${rel}` : `${location.origin}/assets/${rel}`;
+  };
+
+  /**
+   * O catálogo do jogo (itens e espécies), uma vez, para a lista do painel do deck. Os itens são os do Mercado (o
+   * `mercado.catalogo` do welcome, com a categoria do filtro do jogo); sem ele, os do items.json.
+   */
   async function sendCatalog() {
     catalogSent = true;
     try {
       const get = (path) => fetch(`${location.origin}/${path}`, { cache: 'force-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      const [icons, ...itemFiles] = await Promise.all([get('assets/items-icons.json'), ...ITEM_CATALOGS.map(get)]);
+      const known = new Map();
+      for (const j of itemFiles) for (const i of j?.items ?? []) if (i?.id != null) known.set(Number(i.id), i);
+      for (const i of me.extraItems) if (i?.id != null) known.set(Number(i.id), i);
       const items = new Map();
-      for (const j of await Promise.all(ITEM_CATALOGS.map(get))) {
-        for (const i of j?.items ?? []) if (i?.id != null && i.name) items.set(Number(i.id), { id: Number(i.id), name: String(i.name), category: i.category ?? null });
+      const add = (id, name, category, icon) => {
+        if (id == null || !name) return;
+        items.set(Number(id), { id: Number(id), name: String(name), category: category ?? null, icon: iconUrl(icons?.[id] ?? icon) });
+      };
+      if (me.market.length) {
+        for (const i of me.market) add(i?.id, i?.nome ?? known.get(Number(i?.id))?.name, i?.categoria ?? null, known.get(Number(i?.id))?.icon);
+      } else {
+        for (const i of known.values()) add(i.id, i.name, i.category, i.icon);
       }
-      for (const i of me.extraItems) if (i?.id != null && i.name) items.set(Number(i.id), { id: Number(i.id), name: String(i.name), category: i.category ?? null });
       const species = new Map();
       for (const j of await Promise.all(SPECIES_CATALOGS.map(get))) {
         for (const c of j?.creatures ?? []) if (c?.pokeId != null && c.name && !species.has(Number(c.pokeId))) species.set(Number(c.pokeId), { id: Number(c.pokeId), name: String(c.name) });
