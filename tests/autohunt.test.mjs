@@ -151,7 +151,7 @@ test("Logo depois de entrar numa área (trocaLivreEm): espera o jogo liberar", a
   g.socket.emit({ t: "batalha", ev: [{ k: "hunt", nome: "A", trocaLivreEm: T0 + 90_000 }] });
   await g.run(60);
   assert.equal(g.switches().length, 0);
-  assert.match(g.deck.summary().reason, /libera a troca/);
+  assert.match(g.deck.summary().reason, /liberar a troca/);
   await g.run(29);
   assert.equal(g.switches().length, 0);
   await g.run(2);
@@ -247,4 +247,20 @@ test("Nunca manda nada além de hunt.select (nem desistir, nem ir ao Centro)", a
   }
   assert.ok(g.sent.length > 0);
   assert.ok(g.sent.every((m) => m.t === "hunt.select"), JSON.stringify(g.sent));
+});
+
+test("O resumo só muda quando muda algo (o deck redesenha o cabeçalho a cada mudança)", async () => {
+  const idle = game({ linhas: [row("a", 100), row("b", 90)] });
+  idle.deck.configure({ on: true, checkMinutes: 5 });
+  await idle.run(30);
+  const before = JSON.stringify(idle.deck.summary());
+  await idle.run(60);
+  assert.equal(JSON.stringify(idle.deck.summary()), before, "caçando, sem checagem no meio");
+
+  const waiting = game({ eu: { huntSlug: "a", centroLivreEm: T0 + 600_000 } });
+  waiting.deck.configure({ on: true, checkMinutes: 5 });
+  await waiting.run(25);
+  const held = JSON.stringify(waiting.deck.summary());
+  await waiting.run(30);
+  assert.equal(JSON.stringify(waiting.deck.summary()), held, "esperando a trava de combate");
 });

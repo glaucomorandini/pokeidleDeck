@@ -205,13 +205,16 @@
     reason = text;
   }
 
-  /** O que ainda segura a troca, ou null se ela pode sair agora. */
+  /**
+   * O que ainda segura a troca, ou null se ela pode sair agora. Sem contagem regressiva no texto: o resumo que o deck
+   * lê a cada segundo só muda quando muda o motivo, e o cabeçalho não redesenha à toa.
+   */
   function holdOf(eu, now) {
-    if (now < waitUntil) return `o jogo pediu para esperar (${Math.ceil((waitUntil - now) / 1000)} s)`;
+    if (now < waitUntil) return 'o jogo pediu para esperar';
     const server = now - skew;
     const combat = (Number(eu?.centroLivreEm) || 0) - server;
-    if (combat > 0) return `em combate: esperando 3 s sem tomar nem dar dano (${(combat / 1000).toFixed(1)} s)`;
-    if (switchFreeAt > server) return `entrou na área há pouco: o jogo libera a troca em ${Math.ceil((switchFreeAt - server) / 1000)} s`;
+    if (combat > 0) return 'em combate: esperando 3 s sem tomar nem dar dano';
+    if (switchFreeAt > server) return 'entrou na área há pouco: esperando o jogo liberar a troca';
     if (pending?.sentAt && now - pending.sentAt < SEND_GAP) return 'esperando a resposta do jogo';
     return null;
   }
@@ -277,7 +280,8 @@
       best: last?.best ?? null,
       gainPct: last?.current?.slug === slug ? last?.gainPct ?? null : null,
       pending: pending && { slug: pending.slug, name: pending.name, gainPct: pending.gainPct, tries: pending.tries },
-      nextCheckIn: nextCheck && !pending ? Math.max(0, Math.round((nextCheck - Date.now()) / 1000)) : null,
+      // O horário, não a contagem: a contagem mudaria o resumo a cada segundo.
+      nextCheckAt: nextCheck && !pending ? nextCheck : null,
     });
   }
 

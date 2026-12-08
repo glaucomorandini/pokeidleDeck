@@ -45,7 +45,7 @@ type AutoHunt = {
   best?: HuntBrief | null;
   gainPct?: number | null;
   pending?: { slug: string; name: string; gainPct: number | null; tries: number } | null;
-  nextCheckIn?: number | null;
+  nextCheckAt?: number | null;
   log: string[];
 };
 type Report = {
@@ -151,7 +151,8 @@ function autoHuntState(pane: Pane): { className: string; label: string; title: s
   if (!a?.configured || !a.on) return { className: "waiting", label: "Auto hunt", title: "Auto hunt ligado: esperando a página do jogo (clique para desligar)" };
   const xp = (h: HuntBrief | null | undefined) => (h ? `${h.name}${h.xpH ? ` · ${compact.format(h.xpH)} XP/h` : ""}` : "—");
   const gain = (n: number | null | undefined) => (n == null ? "" : ` (${n >= 0 ? "+" : ""}${n.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%)`);
-  const next = a.nextCheckIn != null ? `\nPróxima checagem em ${Math.floor(a.nextCheckIn / 60)}:${String(a.nextCheckIn % 60).padStart(2, "0")}` : "";
+  const left = a.nextCheckAt != null ? Math.max(0, Math.round((a.nextCheckAt - Date.now()) / 1000)) : null;
+  const next = left != null ? `\nPróxima checagem em ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` : "";
   const last = a.log.length ? `\n\n${a.log.slice(-3).join("\n")}` : "";
   const title = `Auto hunt ligado (clique para desligar)\n${a.reason}\nAtual: ${xp(a.current)}\nMelhor: ${xp(a.best)}${gain(a.gainPct)}${next}${last}`;
   switch (a.state) {
