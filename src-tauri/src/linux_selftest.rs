@@ -54,6 +54,9 @@ async fn run(app: &AppHandle, phase: &str) -> Result<(), String> {
     if phase == "autohuntlive" {
         return auto_hunt_live(app).await;
     }
+    if phase == "ultralive" {
+        return ultra_live(app).await;
+    }
     if phase == "live" {
         if std::env::var_os("DECK_DATA_DIR").is_none() {
             return Err("use a temporary DECK_DATA_DIR".into());
@@ -323,5 +326,47 @@ async fn sniper_panel(app: &AppHandle) -> Result<(), String> {
     }
     let _ = view.window().close();
     println!("[selftest] sniper window OK");
+    Ok(())
+}
+
+/// ULTRA against the real accounts: repeats on the first turned-on account what `automation::set_ultra` does (open
+/// the game's settings, click the ULTRA switch) and records every step, so a broken step shows up. Leaves ULTRA on.
+async fn ultra_live(app: &AppHandle) -> Result<(), String> {
+    let id = app.state::<Deck>().accounts().into_iter().find(|a| !a.off).ok_or("no account turned on")?.id;
+    for _ in 0..90 {
+        let loaded = app.state::<Deck>().last_report(id).is_some_and(|r| r["connected"] == true);
+        if loaded {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let view = app.get_webview(&accounts::label(&id)).ok_or("missing pane")?;
+    let probe = r#"const errors = [];
+const onError = (e) => errors.push(String((e && (e.message || (e.reason && e.reason.message))) || e));
+addEventListener('error', onError);
+addEventListener('unhandledrejection', onError);
+const r = {};
+const app = document.querySelector('#app');
+r.app = !!app;
+r.appHidden = app ? app.classList.contains('hidden') : null;
+r.before = document.documentElement.classList.contains('modo-ultra');
+r.storageBefore = localStorage.getItem('cfg-ultra');
+r.btnConfig = !!document.querySelector('#btn-config');
+try { document.querySelector('#btn-config')?.click(); } catch (e) { errors.push('btn-config: ' + e); }
+r.cfgUltraAfterOpen = !!document.querySelector('#cfg-ultra');
+try { document.querySelector('#cfg-ultra')?.click(); } catch (e) { errors.push('cfg-ultra: ' + e); }
+await new Promise((res) => setTimeout(res, 1500));
+r.after = document.documentElement.classList.contains('modo-ultra');
+r.storageAfter = localStorage.getItem('cfg-ultra');
+r.ultraBox = !!document.querySelector('#ultra-sair');
+r.openModal = [...document.querySelectorAll('[id^=modal], .modal')].filter((m) => !m.classList.contains('hidden')).map((m) => m.id || m.className).slice(0, 5);
+r.errors = errors;
+r.huntErros = window.__huntErros || null;
+return r;"#;
+    let value = webkit::call_async(&view, probe, Duration::from_secs(30)).await?;
+    let path = deck::data_dir(app).join("selftest-ultralive.txt");
+    let _ = std::fs::write(&path, &value);
+    println!("[selftest] ultralive → {}\n{value}", path.display());
     Ok(())
 }
