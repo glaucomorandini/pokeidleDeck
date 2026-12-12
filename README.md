@@ -65,6 +65,8 @@ objetivo, pelos números da /hunt. Ligar o auto hunt liga a /hunt junto.
 | Bestiário | um tipo; foco **mais rápido** (abates/h do tipo, sem contar espécies que já têm 100 mil abates) ou **XP/h** (a de mais XP entre as hunts cujo pokémon principal é do tipo) |
 | Top Catch | só as espécies que faltam na semana (a lista vem do jogo); foco **espécies novas/h** ou **XP/h** entre as hunts com espécie nova |
 
+- Desligado, o painel tem um **timer**: escolha as horas e os minutos e ele liga sozinho na hora marcada, mesmo com o
+  painel fechado. Se o deck estiver fechado na hora, liga quando ele abrir. Ligar na mão cancela o timer.
 - A cada 5 minutos (ou 1, 10, 15, no painel) ele refaz o ranking. Só entram as hunts liberadas em que o pokémon
   mata. Trocar de objetivo refaz o ranking na hora.
 - Troca sempre que a melhor rende mais que a atual (trocar não custa XP), ou quando a hunt atual não serve para o

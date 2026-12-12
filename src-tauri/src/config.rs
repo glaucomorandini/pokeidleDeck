@@ -365,6 +365,8 @@ pub struct AutoHuntConfig {
     pub top_catch_focus: String,
     /// De quanto em quanto tempo o ranking é refeito.
     pub check_minutes: u32,
+    /// O timer do painel: quando ligar sozinho (ms desde a época). Só vale desligado.
+    pub turn_on_at: Option<u64>,
 }
 
 impl Default for AutoHuntConfig {
@@ -376,6 +378,7 @@ impl Default for AutoHuntConfig {
             bestiary_focus: "kills".into(),
             top_catch_focus: "species".into(),
             check_minutes: 5,
+            turn_on_at: None,
         }
     }
 }
@@ -398,6 +401,9 @@ impl AutoHuntConfig {
             self.top_catch_focus = fallback.top_catch_focus;
         }
         self.check_minutes = self.check_minutes.clamp(1, 60);
+        if self.on {
+            self.turn_on_at = None;
+        }
         self
     }
 }
@@ -531,6 +537,24 @@ impl DeckConfig {
 
     pub fn account_mut(&mut self, id: Uuid) -> Option<&mut Account> {
         self.accounts.iter_mut().find(|a| a.id == id)
+    }
+
+    /// Há conta com o timer do auto hunt vencido.
+    pub fn auto_hunt_due(&self, now: u64) -> bool {
+        self.accounts.iter().any(|a| a.auto_hunt.turn_on_at.is_some_and(|at| at <= now))
+    }
+
+    /// Liga o auto hunt das contas com o timer vencido (o timer some) e diz quais foram.
+    pub fn turn_on_due_auto_hunts(&mut self, now: u64) -> Vec<Uuid> {
+        let mut due = Vec::new();
+        for account in &mut self.accounts {
+            if account.auto_hunt.turn_on_at.is_some_and(|at| at <= now) {
+                account.auto_hunt.on = true;
+                account.auto_hunt.turn_on_at = None;
+                due.push(account.id);
+            }
+        }
+        due
     }
 
     /// A conta ampliada sumiu (removida): volta para o layout de antes.
@@ -711,7 +735,7 @@ mod tests {
             json,
             serde_json::json!({
                 "on": false, "goal": "xp", "bestiaryType": "NORMAL", "bestiaryFocus": "kills",
-                "topCatchFocus": "species", "checkMinutes": 5
+                "topCatchFocus": "species", "checkMinutes": 5, "turnOnAt": null
             })
         );
         let wild: AutoHuntConfig = serde_json::from_str(
@@ -725,6 +749,30 @@ mod tests {
         assert_eq!((fixed.bestiary_focus.as_str(), fixed.top_catch_focus.as_str()), ("kills", "species"));
         let top: AutoHuntConfig = serde_json::from_str(r#"{"goal":"topCatch","topCatchFocus":"xp"}"#).unwrap();
         assert_eq!((top.clone().normalized().goal.as_str(), top.normalized().top_catch_focus.as_str()), ("topCatch", "xp"));
+    }
+
+    #[test]
+    fn auto_hunt_timer_turns_on_only_the_due_accounts() {
+        let mut config = two_accounts();
+        let (a, b) = (config.accounts[0].id, config.accounts[1].id);
+        config.accounts[0].auto_hunt.turn_on_at = Some(1_000);
+        config.accounts[1].auto_hunt.turn_on_at = Some(2_000);
+        assert!(!config.auto_hunt_due(999));
+        assert!(config.turn_on_due_auto_hunts(999).is_empty());
+        assert!(config.auto_hunt_due(1_000));
+        assert_eq!(config.turn_on_due_auto_hunts(1_000), vec![a]);
+        assert_eq!((config.accounts[0].auto_hunt.on, config.accounts[0].auto_hunt.turn_on_at), (true, None));
+        assert_eq!((config.accounts[1].auto_hunt.on, config.accounts[1].auto_hunt.turn_on_at), (false, Some(2_000)));
+        // O deck ficou fechado na hora marcada: liga quando volta.
+        assert_eq!(config.turn_on_due_auto_hunts(9_000), vec![b]);
+        assert!(!config.auto_hunt_due(9_000));
+    }
+
+    #[test]
+    fn turning_auto_hunt_on_drops_the_timer() {
+        let timer = AutoHuntConfig { turn_on_at: Some(1_000), ..AutoHuntConfig::default() };
+        assert_eq!(timer.clone().normalized().turn_on_at, Some(1_000));
+        assert_eq!(AutoHuntConfig { on: true, ..timer }.normalized().turn_on_at, None);
     }
 
     #[test]

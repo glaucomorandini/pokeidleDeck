@@ -287,9 +287,49 @@ async fn auto_hunt_panel(app: &AppHandle) -> Result<(), String> {
     if goal.as_deref() != Some("gold") {
         return Err(format!("clicking Ouro/h did not save the goal ({goal:?})"));
     }
+    auto_hunt_timer(app, id, &view).await?;
     let _ = view.window().close();
     println!("[selftest] auto hunt panel OK");
     sniper_panel(app).await
+}
+
+/// O timer do painel: marca e cancela pelos botões e, na hora, liga o auto hunt e o painel aberto mostra ligado.
+async fn auto_hunt_timer(app: &AppHandle, id: Uuid, view: &tauri::Webview) -> Result<(), String> {
+    let saved = || app.state::<Deck>().read(|c| c.accounts.iter().find(|a| a.id == id).map(|a| a.auto_hunt.clone())).unwrap_or_default();
+    let run = async |script: &str| {
+        let result = webkit::call_async(view, script, Duration::from_secs(5)).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        result
+    };
+    const START: &str = "document.querySelector('#timer-hours').value = '1'; document.querySelector('#timer-minutes').value = '30'; \
+        document.querySelector('#timer-start').click(); return document.querySelector('#timer-text').textContent";
+    let before = deck::now_ms();
+    let text = run(START).await?;
+    let wait = saved().turn_on_at.unwrap_or(0).saturating_sub(before);
+    if !(90 * 60_000..90 * 60_000 + 10_000).contains(&wait) || !text.contains("faltam 1:30:00") {
+        return Err(format!("the timer was not saved as clicked: {:?} ({text})", saved()));
+    }
+    run("document.querySelector('#timer-cancel').click(); return true").await?;
+    if saved().turn_on_at.is_some() {
+        return Err("Cancelar did not drop the timer".into());
+    }
+    run(START).await?;
+    // Com a /hunt marcada como ligada, vencer o timer não baixa a extensão nem reabre as contas.
+    let hunt = app.state::<Deck>().update(|c| {
+        if let Some(account) = c.account_mut(id) {
+            account.auto_hunt.turn_on_at = Some(deck::now_ms());
+        }
+        std::mem::replace(&mut c.hunt, true)
+    });
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    app.state::<Deck>().update(|c| c.hunt = hunt);
+    let panel = run("return [document.querySelector('#on').getAttribute('aria-checked'), document.querySelector('#timer').hidden]").await?;
+    let config = saved();
+    if !config.on || config.turn_on_at.is_some() || config.goal != "gold" || panel.replace(' ', "") != r#"["true",true]"# {
+        return Err(format!("the timer did not turn auto hunt on: {config:?}, panel {panel}"));
+    }
+    println!("[selftest] auto hunt timer OK");
+    Ok(())
 }
 
 /// A janela do sniper abre pela barra, cria uma regra pela interface e liga o sniper (em simulação).

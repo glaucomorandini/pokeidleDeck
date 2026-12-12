@@ -17,6 +17,19 @@
         </div>
       </section>
 
+      <section class="row" id="timer" aria-label="Timer para ligar o auto hunt">
+        <div class="row" id="timer-set">
+          <span class="hint">Ligar sozinho daqui a</span>
+          <label><input class="count" id="timer-hours" type="number" min="0" max="99" value="1" /> h</label>
+          <label><input class="count" id="timer-minutes" type="number" min="0" max="59" value="0" /> min</label>
+          <button type="button" class="row-action" id="timer-start">Iniciar timer</button>
+        </div>
+        <div class="row" id="timer-running">
+          <span id="timer-text"></span>
+          <button type="button" class="row-action" id="timer-cancel">Cancelar</button>
+        </div>
+      </section>
+
       <section class="item" aria-labelledby="goal-title">
         <div class="item-head">
           <strong id="goal-title">Objetivo</strong>

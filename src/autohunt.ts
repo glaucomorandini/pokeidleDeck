@@ -9,6 +9,7 @@ type Config = {
   bestiaryFocus: "kills" | "xp";
   topCatchFocus: "species" | "xp";
   checkMinutes: number;
+  turnOnAt: number | null;
 };
 type Hunt = { slug: string; name: string; value: number | null; xpH: number | null };
 type BestiaryType = { type: string; bonusPct: number; withBonus: number; total: number };
@@ -54,6 +55,8 @@ const bestiaryType = $<HTMLSelectElement>("bestiary-type");
 const bestiaryFocus = $<HTMLSelectElement>("bestiary-focus");
 const topCatchFocus = $<HTMLSelectElement>("topcatch-focus");
 const check = $<HTMLSelectElement>("check");
+const timerHours = $<HTMLInputElement>("timer-hours");
+const timerMinutes = $<HTMLInputElement>("timer-minutes");
 
 /** O valor da métrica do objetivo, para a coluna do ranking. */
 function metricText(goal: Goal, c: Config, value: number | null): string {
@@ -124,10 +127,27 @@ function showConfig(c: Config) {
   check.value = String(c.checkMinutes);
 }
 
+/** O timer só aparece com o auto hunt desligado: as horas e minutos para marcar, ou a contagem até ligar. */
+function showTimer(c: Config) {
+  $("timer").hidden = c.on;
+  $("timer-set").hidden = c.turnOnAt != null;
+  $("timer-running").hidden = c.turnOnAt == null;
+  if (c.turnOnAt == null) return;
+  const at = new Date(c.turnOnAt);
+  const today = at.toDateString() === new Date().toDateString();
+  const day = today ? "" : `em ${at.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} `;
+  const time = at.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const left = Math.ceil((c.turnOnAt - Date.now()) / 1000);
+  const two = (n: number) => String(n).padStart(2, "0");
+  const count = `${Math.floor(left / 3600)}:${two(Math.floor(left / 60) % 60)}:${two(left % 60)}`;
+  $("timer-text").textContent = left > 0 ? `Liga sozinho ${day}às ${time} (faltam ${count})` : "Ligando…";
+}
+
 function showStatus() {
   if (!config) return;
   const s = status;
   const c = config;
+  showTimer(c);
   fillTypes(c.bestiaryType);
 
   const banner = $("banner");
@@ -180,15 +200,26 @@ function showStatus() {
 }
 
 function read(): Config {
+  const on = onSwitch.getAttribute("aria-checked") === "true";
   return {
-    on: onSwitch.getAttribute("aria-checked") === "true",
+    on,
     goal: (goalButtons.find((b) => b.getAttribute("aria-pressed") === "true")?.dataset.goal as Goal) ?? "xp",
     bestiaryType: bestiaryType.value || config?.bestiaryType || "NORMAL",
     bestiaryFocus: bestiaryFocus.value === "xp" ? "xp" : "kills",
     topCatchFocus: topCatchFocus.value === "xp" ? "xp" : "species",
     checkMinutes: Number(check.value) || 5,
+    turnOnAt: on ? null : config?.turnOnAt ?? null,
   };
 }
+
+function setTimer(turnOnAt: number | null) {
+  if (!config) return;
+  config.turnOnAt = turnOnAt;
+  apply();
+}
+
+/** O número do campo, inteiro e dentro dos limites dele. */
+const amount = (input: HTMLInputElement) => Math.min(Number(input.max), Math.max(0, Math.floor(Number(input.value) || 0)));
 
 async function apply() {
   config = read();
@@ -210,6 +241,20 @@ for (const b of goalButtons) {
 }
 for (const select of [bestiaryType, bestiaryFocus, topCatchFocus, check]) select.addEventListener("change", apply);
 
+$("timer-start").addEventListener("click", () => {
+  const minutes = amount(timerHours) * 60 + amount(timerMinutes);
+  if (minutes) setTimer(Date.now() + minutes * 60000);
+  else timerMinutes.focus();
+});
+$("timer-cancel").addEventListener("click", () => setTimer(null));
+
+// O timer (ou o menu da conta) ligou ou desligou por fora do painel.
+listen<Config>("autohunt-config", (e) => {
+  config = e.payload;
+  if (config.on) huntOn = true;
+  showConfig(config);
+  showStatus();
+});
 listen<Status | null>("autohunt-status", (e) => {
   status = e.payload;
   showStatus();

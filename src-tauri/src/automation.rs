@@ -437,7 +437,10 @@ pub fn toggle_auto_hunt(app: &AppHandle, id: Uuid) {
     };
     config.on = !config.on;
     let app = app.clone();
-    tauri::async_runtime::spawn(async move { set_auto_hunt(&app, id, config).await });
+    tauri::async_runtime::spawn(async move {
+        set_auto_hunt(&app, id, config).await;
+        show_auto_hunt_config(&app, id);
+    });
 }
 
 /// Grava a configuração do auto hunt da conta e manda para a página; ligar com a /hunt desligada liga a /hunt.
@@ -457,6 +460,36 @@ pub async fn set_auto_hunt(app: &AppHandle, id: Uuid, config: AutoHuntConfig) {
     push_auto_hunt(app, id).await;
 }
 
+/// O timer do painel: liga o auto hunt das contas cuja hora chegou, com o painel aberto ou não. Olha o relógio a cada
+/// segundo em vez de dormir até a hora marcada, que assim vale mesmo com o computador suspenso ou o deck fechado no
+/// meio (liga ao voltar).
+pub fn start_auto_hunt_timer(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let now = deck::now_ms();
+            // O `update` grava o deck.json: só com algum timer vencido.
+            if !app.state::<Deck>().read(|c| c.auto_hunt_due(now)) {
+                continue;
+            }
+            let due = app.state::<Deck>().update(|c| c.turn_on_due_auto_hunts(now));
+            deck::refresh_later(&app);
+            // Ligar a /hunt reabre as contas, que recebem a configuração ao carregar: uma vez só para todas.
+            let hunt_on = app.state::<Deck>().read(|c| c.hunt);
+            if !hunt_on {
+                crate::hunt::set(&app, true);
+            }
+            for id in due {
+                show_auto_hunt_config(&app, id);
+                if hunt_on {
+                    push_auto_hunt(&app, id).await;
+                }
+            }
+        }
+    });
+}
+
 // ---------- Painel do auto hunt ----------
 
 fn auto_hunt_label(id: Uuid) -> String {
@@ -465,6 +498,18 @@ fn auto_hunt_label(id: Uuid) -> String {
 
 pub fn auto_hunt_id_from_label(label: &str) -> Option<Uuid> {
     label.strip_prefix("autohunt-").and_then(|s| Uuid::parse_str(s).ok())
+}
+
+/// A configuração mudou por fora do painel (o timer, o menu da conta): o painel aberto passa a mostrar a nova, em vez
+/// de gravar a antiga por cima na próxima mudança.
+fn show_auto_hunt_config(app: &AppHandle, id: Uuid) {
+    let Some(config) = app
+        .state::<Deck>()
+        .read(|c| c.accounts.iter().find(|a| a.id == id).map(|a| a.auto_hunt.clone()))
+    else {
+        return;
+    };
+    let _ = app.emit_to(auto_hunt_label(id).as_str(), "autohunt-config", &config);
 }
 
 async fn push_auto_hunt_detail(app: &AppHandle, id: Uuid, on: bool) {

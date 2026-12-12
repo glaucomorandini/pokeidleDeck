@@ -117,6 +117,7 @@ pub fn run() {
             hunt::load(handle);
             deck::setup(handle)?;
             hunt::update_later(handle);
+            automation::start_auto_hunt_timer(handle);
             #[cfg(not(target_os = "linux"))]
             memory::start(handle);
             #[cfg(not(target_os = "linux"))]
