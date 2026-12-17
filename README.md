@@ -8,7 +8,7 @@
 
 Disponível para macOS, Windows e Arch Linux.
 
-[![Baixar](https://img.shields.io/github/v/release/darlanhms/pokeidleDeck?label=baixar&color=f0a63a)](https://github.com/darlanhms/pokeidleDeck/releases/latest)
+[![Baixar](https://img.shields.io/github/v/release/glaucomorandini/pokeidleDeck?label=baixar&color=f0a63a)](https://github.com/glaucomorandini/pokeidleDeck/releases/latest)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-2a2e37?logo=apple)
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-2a2e37?logo=windows)
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-2a2e37)](LICENSE)
@@ -135,8 +135,8 @@ disponíveis nas edições macOS e Windows.
 
 Precisa do macOS 14 (Sonoma) ou mais novo. Funciona em Mac com Apple Silicon e com Intel.
 
-1. Baixe o arquivo `PokeIdle Deck_<versão>_universal.dmg` do último lançamento, na página de
-   [Releases](https://github.com/darlanhms/pokeidleDeck/releases).
+1. Baixe o arquivo `PokeIdle.Deck_<versão>_universal.dmg` do último lançamento, na página de
+   [Releases](https://github.com/glaucomorandini/pokeidleDeck/releases).
 2. Abra o `.dmg` e arraste o **PokeIdle Deck** para a pasta **Aplicativos**.
 3. Abra o **PokeIdle Deck** pela pasta Aplicativos. Na primeira vez o macOS bloqueia; siga o passo abaixo.
 
@@ -162,22 +162,50 @@ xattr -cr "/Applications/PokeIdle Deck.app"
 
 Precisa do Windows 10 ou 11 (64 bits).
 
-1. Baixe o arquivo `PokeIdle Deck_<versão>_x64-setup.exe` do último lançamento, na página de
-   [Releases](https://github.com/darlanhms/pokeidleDeck/releases).
-2. Abra o instalador. Ele instala só para o seu usuário, sem pedir senha de administrador.
-3. Se o Windows não tiver o WebView2 (o motor do Edge), o instalador baixa sozinho.
+### Passo a passo
 
-### Liberar na primeira vez ("Executar assim mesmo")
+1. **Baixe o instalador.** Abra a página de [Releases](https://github.com/glaucomorandini/pokeidleDeck/releases/latest)
+   e, em **Assets**, baixe o arquivo `PokeIdle.Deck_<versão>_x64-setup.exe`. O `.dmg` é do macOS, e os arquivos
+   "Source code" são o código: não servem para instalar.
+2. **Se o navegador barrar o download**, mantenha o arquivo. Como o instalador não é assinado e é pouco baixado,
+   o navegador avisa que ele "não é baixado com frequência". No Edge, passe o mouse sobre o download, clique em
+   **⋯** e depois em **Manter**. Se aparecer mais um aviso, clique em **Mostrar mais** e em **Manter mesmo assim**.
+   No Chrome, escolha **Manter**.
+3. **Abra o instalador.** Dê dois cliques no arquivo baixado, na pasta **Downloads**.
+4. **Libere o instalador no SmartScreen.** O Windows pode mostrar "o Windows protegeu o computador". Clique em
+   **Mais informações** e depois em **Executar assim mesmo**. O aviso aparece porque o instalador não tem
+   assinatura digital (ela é paga).
+5. **Siga as telas do instalador.** Ele é em português e instala só para o seu usuário, sem pedir senha de
+   administrador.
+6. **Espere o WebView2, se ele faltar.** O deck usa o WebView2, o motor do Edge, que já vem no Windows 11 e na
+   maioria dos Windows 10 atualizados. Se ele faltar, o instalador baixa e instala sozinho: precisa de internet.
+7. **Na última tela, conclua com o app aberto.** Deixe marcada a opção de abrir o PokeIdle Deck e clique para
+   concluir. Das próximas vezes, abra pelo menu Iniciar: digite "PokeIdle Deck".
+8. **Siga os [Primeiros passos](#primeiros-passos)** para entrar nas contas.
 
-O instalador não é assinado, então o Windows SmartScreen pode avisar que "o Windows protegeu o computador":
-
-1. Clique em **Mais informações**.
-2. Clique em **Executar assim mesmo**.
+### Se o Windows bloquear sem opção de abrir (Smart App Control)
 
 Com o **Controle Inteligente de Aplicativos** (Smart App Control) ligado, o Windows pode bloquear o app sem dar
 opção de abrir, porque ele não tem assinatura digital. Nesse caso não há como liberar só o deck: o controle precisa
 estar desligado ou em avaliação (Segurança do Windows → Controle de aplicativos e do navegador). Desligá-lo não tem
 volta sem reinstalar o Windows.
+
+### Atualizar no Windows
+
+1. Feche o PokeIdle Deck.
+2. Baixe o `_x64-setup.exe` da versão nova, na página de
+   [Releases](https://github.com/glaucomorandini/pokeidleDeck/releases/latest).
+3. Rode o instalador novo por cima, como nos passos 3 a 7 acima. Não precisa desinstalar antes.
+
+As contas, os logins e as configurações ficam: eles moram em
+`%APPDATA%\com.darlanhermes.pokeidle-deck`, fora da pasta do programa.
+
+### Desinstalar no Windows
+
+1. Abra **Configurações → Aplicativos → Aplicativos instalados** (no Windows 10, **Configurações → Aplicativos**).
+2. Encontre o **PokeIdle Deck** e clique em **Desinstalar**.
+3. O desinstalador oferece apagar também os dados do app. Marque só se quiser perder as contas e os logins.
+   Para reinstalar depois com as contas de antes, deixe desmarcado.
 
 ### Primeiros passos
 
