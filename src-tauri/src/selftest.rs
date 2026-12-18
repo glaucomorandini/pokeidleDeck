@@ -45,6 +45,7 @@ pub fn start(app: AppHandle, phase: String) {
             "paths" => creation_paths(&app, &mut report).await,
             "huntlive" => hunt_live(&app, &mut report).await,
             "autohuntlive" => auto_hunt_live(&app, &mut report).await,
+            "autopreylive" => auto_prey_live(&app, &mut report).await,
             other => report.check(false, format!("fase desconhecida: {other}")),
         }
         let path = deck::data_dir(&app).join(format!("selftest-{phase}.txt"));
@@ -746,6 +747,21 @@ async fn hunt_live(app: &AppHandle, report: &mut Report) {
     )
     .await;
     report.check(probe.as_ref().is_ok_and(|v| v["botao"] == true), format!("o botão /hunt aparece ({probe:?})"));
+}
+
+/// O auto prey com as contas de verdade (DECK_DATA_DIR na pasta do app): só calcula a decisão da 1ª conta ligada (as
+/// cartelas, as regiões e o próximo pedido), sem rolar nem escolher.
+async fn auto_prey_live(app: &AppHandle, report: &mut Report) {
+    report.check(app.state::<deck::Deck>().read(|c| c.hunt), "a /hunt (Onde caçar) está ligada");
+    let Some(id) = app.state::<deck::Deck>().accounts().into_iter().find(|a| !a.off).map(|a| a.id) else {
+        return report.check(false, "nenhuma conta ligada");
+    };
+    report.check(wait_loaded(app, id).await, "a conta carregou o jogo");
+    let Some(webview) = app.get_webview(&crate::accounts::label(&id)) else { return };
+    let probe = webkit::call_async(&webview, crate::autoprey::AUTOPREY_PROBE_JS, Duration::from_secs(180)).await;
+    let value = probe.as_deref().ok().and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok());
+    let decided = value.as_ref().is_some_and(|v| v["decision"]["ready"] == true);
+    report.check(decided, format!("o auto prey decidiu sem mandar nada ({})", value.map(|v| v.to_string()).unwrap_or_else(|| format!("{probe:?}"))));
 }
 
 /// O auto hunt com as contas de verdade (DECK_DATA_DIR na pasta do app): só calcula a decisão da 1ª conta ligada, sem

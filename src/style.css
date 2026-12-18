@@ -1779,3 +1779,34 @@ body.dialog label.stack input {
   font-size: 11.5px;
   font-weight: 400;
 }
+
+/* Painel do auto prey. */
+.prey-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.prey-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--back);
+}
+.prey-card.done {
+  border-color: var(--ok);
+}
+.prey-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.prey-now {
+  color: var(--soft);
+  font-weight: 600;
+}
+.ranking tr.locked td {
+  color: var(--faint);
+}

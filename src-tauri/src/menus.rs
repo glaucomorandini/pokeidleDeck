@@ -270,6 +270,15 @@ pub fn account_menu(app: AppHandle, window: Window, id: Uuid) -> Result<(), Stri
                     account.auto_hunt.on,
                     None::<&str>,
                 )?,
+                &entry("autopreypanel", "Auto prey…", true)?,
+                &CheckMenuItem::with_id(
+                    &app,
+                    format!("acc:autoprey:{id}"),
+                    "Auto prey nesta conta (o Prey do dia pela /hunt)",
+                    true,
+                    account.auto_prey.on,
+                    None::<&str>,
+                )?,
                 #[cfg(not(target_os = "linux"))]
                 &CheckMenuItem::with_id(&app, format!("lives:toggle:{id}"), "Lives da Twitch/Kick nesta conta", true, lives_on, None::<&str>)?,
                 #[cfg(not(target_os = "linux"))]
@@ -331,6 +340,8 @@ pub fn dispatch(app: &AppHandle, action: &str) {
                 "restock" => automation::open_restock(app, id),
                 "autohunt" => automation::toggle_auto_hunt(app, id),
                 "autohuntpanel" => automation::open_auto_hunt(app, id),
+                "autoprey" => crate::autoprey::toggle(app, id),
+                "autopreypanel" => crate::autoprey::open(app, id),
                 #[cfg(not(target_os = "linux"))]
                 "lives" => crate::central::open(app, Some(id)),
                 "remove" => accounts::confirm_remove(app, id),

@@ -55,6 +55,7 @@
   let reason = 'esperando o jogo';
   let topCatch = null; // { s, keys: Set, at } — a última lista da semana que o jogo mandou
   let topCatchAskedAt = 0;
+  let lastPrey; // as cartelas do Prey escolhidas: mudou, o ranking é refeito na hora (o auto prey acabou de escolher)
   const names = new Map(); // slug → nome, do último ranking
   const log = [];
 
@@ -125,6 +126,10 @@
   const checkMs = () => (config?.checkMinutes ?? 5) * 60000;
   const nameOf = (slug) => names.get(slug) ?? slug;
   const goal = () => config?.goal ?? 'xp';
+
+  /** As cartelas do Prey que valem (espécie, bônus e estrelas), para saber quando mudam. */
+  const preyOf = (eu) => JSON.stringify([eu?.automation?.prey?.dia ?? null,
+    (eu?.automation?.prey?.cartelas ?? []).map((c) => (c?.pk != null && c.bonus && c.est ? [c.pk, c.bonus, c.est] : null))]);
 
   /** Numa hunt comum, caçando: o mesmo `naHunt` do jogo, sem o Safari (que gasta o ticket ao sair). */
   const hunting = (eu) => !!eu?.huntSlug && !eu.noCentro && !eu.casa?.dentro && !eu.boss?.arena && !eu.mistico
@@ -397,6 +402,12 @@
       return;
     }
     if (!nextCheck) nextCheck = now + FIRST_CHECK;
+    const prey = preyOf(eu);
+    if (lastPrey !== undefined && prey !== lastPrey && !pending && nextCheck > now) {
+      nextCheck = now;
+      note('o Prey do dia mudou: refaço o ranking agora');
+    }
+    lastPrey = prey;
     if (pending) return trySwitch(eu, now);
     situation = 'hunting';
     reason = last?.reason ?? 'primeira checagem em instantes';

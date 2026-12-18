@@ -1,4 +1,5 @@
-//! O que o deck faz dentro das páginas do jogo: ULTRA, menos animações, eco de cliques, recompra e auto hunt.
+//! O que o deck faz dentro das páginas do jogo: ULTRA, menos animações, eco de cliques, recompra e auto hunt (o auto
+//! prey fica em `autoprey.rs`).
 
 use crate::{
     accounts,
@@ -83,6 +84,7 @@ pub fn on_game_loaded(app: &AppHandle, id: Uuid) {
         }
         push_restock(&app, id).await;
         push_auto_hunt(&app, id).await;
+        crate::autoprey::push(&app, id).await;
         crate::sniper::push_one(&app, id).await;
     });
 }
@@ -265,6 +267,7 @@ pub fn on_report(app: &AppHandle, id: Uuid, report: &serde_json::Value) {
         tauri::async_runtime::spawn(async move { push_auto_hunt(&app, id).await });
     }
     print_auto_hunt_log(app, id, report);
+    crate::autoprey::on_report(app, id, report);
     crate::sniper::on_report(app, id, report);
     let label = restock_label(id);
     let open = app.get_webview_window(&label).is_some();

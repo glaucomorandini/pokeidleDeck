@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Auto prey</title>
+    <link rel="stylesheet" href="/src/style.css" />
+    <script type="module" src="/src/autoprey.ts" defer></script>
+  </head>
+  <body class="dialog">
+    <main>
+      <section class="banner" id="banner">
+        <button type="button" class="switch big" role="switch" id="on" aria-label="Auto prey ligado nesta conta"></button>
+        <div class="banner-text">
+          <strong id="banner-title">Auto prey desligado</strong>
+          <span id="state"></span>
+        </div>
+        <span class="spacer"></span>
+        <label class="check"><input type="checkbox" id="simulate" /> Simulação (não manda nada)</label>
+      </section>
+
+      <section class="item" aria-labelledby="cards-title">
+        <div class="item-head">
+          <strong id="cards-title">Cartelas de hoje</strong>
+          <span class="spacer"></span>
+          <span class="hint" id="cards-hint"></span>
+        </div>
+        <div id="cards" class="prey-cards"></div>
+      </section>
+
+      <section class="item" aria-labelledby="regions-title">
+        <div class="item-head">
+          <strong id="regions-title">Regiões</strong>
+          <span class="spacer"></span>
+          <div class="mini-tabs" role="group" aria-label="Como escolher as regiões">
+            <button type="button" data-mode="auto" aria-pressed="true">Automático</button>
+            <button type="button" data-mode="fixed" aria-pressed="false">Fixas</button>
+            <button type="button" data-mode="keep" aria-pressed="false">As do jogo</button>
+          </div>
+        </div>
+        <div class="cat-chips" id="region-chips" role="group" aria-label="Regiões fixas"></div>
+        <p class="info" id="region-info"></p>
+        <table class="ranking" id="region-table">
+          <thead>
+            <tr><th>Regiões</th><th class="num">Grátis já passa</th><th class="num">Espécies que passam</th><th class="num">Espécies</th></tr>
+          </thead>
+          <tbody id="region-ranking"></tbody>
+        </table>
+      </section>
+
+      <section class="item" aria-labelledby="search-title">
+        <div class="item-head">
+          <strong id="search-title">Antes de escolher</strong>
+          <span class="spacer"></span>
+          <label class="check"><input type="checkbox" id="use-card2" /> Cartela 2, se liberada</label>
+        </div>
+        <div class="row">
+          <span class="hint">Roladas por cartela, no máximo:</span>
+          <label>lista <input class="count small" id="max-list" type="number" min="0" max="10" /></label>
+          <label>bônus <input class="count small" id="max-bonus" type="number" min="0" max="10" /></label>
+          <label>estrelas <input class="count small" id="max-stars" type="number" min="0" max="10" /></label>
+        </div>
+        <div class="row">
+          <span class="hint">Rolar atrás de</span>
+          <div class="cat-chips" id="repair-chips" role="group" aria-label="Bônus atrás dos quais rolar"></div>
+          <label>até <select id="repair-stars"></select></label>
+        </div>
+        <div class="row">
+          <label>Teto do dia <input class="count small" id="cap" type="number" min="0" /> mi</label>
+          <label>Nunca deixar o ouro abaixo de <input class="count small" id="reserve" type="number" min="0" /> mi</label>
+        </div>
+        <div class="row">
+          <label>Esperar hunts que abrem até <input class="count small" id="near" type="number" min="0" max="1000" /> níveis acima</label>
+        </div>
+        <p class="info" id="search-info"></p>
+      </section>
+
+      <section class="item" aria-labelledby="chase-title">
+        <div class="item-head">
+          <strong id="chase-title">Depois de escolher (metas)</strong>
+        </div>
+        <div class="row">
+          <label class="check"><input type="checkbox" id="chase-stars" /> Estrelas</label>
+          <label>no mínimo <select id="chase-stars-min"></select></label>
+          <label>até <input class="count small" id="chase-stars-budget" type="number" min="0" /> mi por cartela</label>
+        </div>
+        <div class="row">
+          <label class="check"><input type="checkbox" id="chase-bonus" /> Bônus</label>
+          <div class="cat-chips" id="chase-chips" role="group" aria-label="Bônus aceitos"></div>
+          <label>até <input class="count small" id="chase-bonus-budget" type="number" min="0" /> mi por cartela</label>
+        </div>
+        <p class="info">
+          Cada roletada troca o valor: rolar as estrelas pode trazer menos do que já tinha, e rolar o bônus pode trocar um
+          bônus que dava XP por outro. A meta para quando chega ao que pediu ou quando a próxima passaria do teto dela.
+        </p>
+      </section>
+
+      <section aria-labelledby="log-title">
+        <div class="log-head">
+          <strong id="log-title">Registro</strong>
+        </div>
+        <pre id="log" class="full"></pre>
+      </section>
+
+      <p class="info">
+        O dia do Prey vira às 18:00 (Brasília). Aí o auto prey escolhe as regiões, faz a roletada grátis e pergunta à /hunt
+        se alguma opção dá mais que a sua melhor hunt normal (a mesma conta da janela do Prey). Se dá, escolhe a melhor. Se
+        não, rola dentro dos limites acima. Sem opção aprovada, a cartela fica sem escolha e é revista quando o nível ou o
+        pokémon em campo mudam. Cada categoria custa 1 mi e dobra a cada roletada no dia (1, 2, 4, 8 mi…). As estrelas
+        saem com 55% de chance de 1★, 30% de 2★, 10% de 3★, 4,5% de 4★ e 0,5% de 5★. O deck nunca gasta diamantes.
+      </p>
+    </main>
+  </body>
+</html>

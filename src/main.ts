@@ -14,6 +14,7 @@ type Pane = {
   focused: boolean;
   restockOn: boolean;
   autoHuntOn: boolean;
+  autoPreyOn: boolean;
   rect: Rect | null;
 };
 type LayoutMode = "grid" | "columns" | "focus";
@@ -51,6 +52,16 @@ type AutoHunt = {
   nextCheckAt?: number | null;
   log: string[];
 };
+type PreyCard = { i: number; unlocked: boolean; status: string; pkName: string | null; bonus: string | null; est: number | null; done: boolean };
+type AutoPrey = {
+  configured: boolean;
+  on: boolean;
+  simulate: boolean;
+  state: "off" | "waiting" | "working" | "done" | "simulating" | "error";
+  reason: string;
+  cards: PreyCard[];
+  log: string[];
+};
 type Report = {
   gold: number | null;
   nick: string | null;
@@ -59,6 +70,7 @@ type Report = {
   url: string;
   restock: Restock | null;
   autoHunt?: AutoHunt | null;
+  autoPrey?: AutoPrey | null;
 };
 type Memory = { game: number; lives: number; other: number };
 type LivesStatus = {
@@ -172,6 +184,35 @@ function autoHuntState(pane: Pane): { className: string; label: string; title: s
   }
 }
 
+/** O que o chip do auto prey mostra: desligado, simulação, rolando, escolhido, esperando ou com erro. */
+function autoPreyState(pane: Pane): { className: string; label: string; title: string } {
+  if (!pane.autoPreyOn) {
+    return {
+      className: "",
+      label: "Auto prey",
+      title: "Auto prey desligado: clique para abrir o painel. Faz o Prey do dia às 18:00: escolhe as regiões, faz a roletada grátis, escolhe a opção que a /hunt aprova e rola dentro dos limites do painel",
+    };
+  }
+  const p = reports.get(pane.id)?.autoPrey;
+  if (!p?.configured || !p.on) return { className: "waiting", label: "Auto prey", title: "Auto prey ligado: esperando a página do jogo (clique para abrir o painel)" };
+  const cards = p.cards.filter((c) => c.unlocked).map((c) => `Cartela ${c.i + 1}: ${c.status}`).join("\n");
+  const last = p.log.length ? `\n\n${p.log.slice(-3).join("\n")}` : "";
+  const title = `Auto prey ligado${p.simulate ? " · simulação" : ""} (clique para abrir o painel)\n${p.reason}${cards ? `\n\n${cards}` : ""}${last}`;
+  const picked = p.cards.find((c) => c.unlocked && c.done && c.pkName);
+  switch (p.state) {
+    case "done":
+      return { className: "on", label: picked ? `Prey ${picked.pkName}` : "Auto prey", title };
+    case "working":
+      return { className: "on", label: "Rolando", title };
+    case "simulating":
+      return { className: "waiting", label: "Prey simulação", title };
+    case "error":
+      return { className: "warn", label: "Auto prey", title };
+    default:
+      return { className: "waiting", label: "Auto prey", title };
+  }
+}
+
 function actionButton(icon: string, label: string, onClick: (e: MouseEvent) => void, className = "") {
   const button = el("button", { type: "button", title: label, ariaLabel: label, className });
   button.append(iconNode(icon));
@@ -278,6 +319,10 @@ function renderHeader(v: DeckView, pane: Pane, r: Rect): HTMLElement {
     const target = actionButton(icons.target, hunt.title, () => action(`acc:autohuntpanel:${pane.id}`), `chip ${hunt.className} ${narrow ? "icon-only" : ""}`);
     if (!narrow) target.append(hunt.label);
     chips.append(target);
+    const prey = autoPreyState(pane);
+    const dice = actionButton(icons.dice, prey.title, () => action(`acc:autopreypanel:${pane.id}`), `chip ${prey.className} ${narrow ? "icon-only" : ""}`);
+    if (!narrow) dice.append(prey.label);
+    chips.append(dice);
     const restock = restockState(pane);
     const cart = actionButton(icons.cart, restock.title, () => action(`acc:restock:${pane.id}`), `chip ${restock.className} ${narrow ? "icon-only" : ""}`);
     if (!narrow) cart.append(restock.label);

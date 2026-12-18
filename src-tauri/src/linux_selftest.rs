@@ -54,6 +54,9 @@ async fn run(app: &AppHandle, phase: &str) -> Result<(), String> {
     if phase == "autohuntlive" {
         return auto_hunt_live(app).await;
     }
+    if phase == "autopreylive" {
+        return auto_prey_live(app).await;
+    }
     if phase == "ultralive" {
         return ultra_live(app).await;
     }
@@ -219,6 +222,36 @@ async fn auto_hunt_live(app: &AppHandle) -> Result<(), String> {
     }
 }
 
+/// Auto prey against the real accounts (DECK_DATA_DIR = the app's data dir): only computes the first turned-on account's
+/// Prey decision (cards, region ranking, next request), never rolls or picks. The result goes to `selftest-autopreylive.txt`.
+async fn auto_prey_live(app: &AppHandle) -> Result<(), String> {
+    if !app.state::<Deck>().read(|c| c.hunt) {
+        return Err("turn on \"Onde caçar\" (/hunt) first".into());
+    }
+    let id = app.state::<Deck>().accounts().into_iter().find(|a| !a.off).ok_or("no account turned on")?.id;
+    for _ in 0..90 {
+        let loaded = app.state::<Deck>().last_report(id).is_some_and(|r| {
+            r["url"].as_str().is_some_and(|s| s.starts_with("https://pokeidle.io/")) && r["connected"] == true
+        });
+        if loaded {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    let view = app.get_webview(&accounts::label(&id)).ok_or("missing pane")?;
+    let probe = webkit::call_async(&view, crate::autoprey::AUTOPREY_PROBE_JS, Duration::from_secs(180)).await?;
+    let value: serde_json::Value = serde_json::from_str(&probe).map_err(|e| e.to_string())?;
+    let text = serde_json::to_string_pretty(&value).unwrap_or_default();
+    let path = deck::data_dir(app).join("selftest-autopreylive.txt");
+    let _ = std::fs::write(&path, &text);
+    println!("[selftest] autopreylive → {}\n{text}", path.display());
+    if value["decision"]["ready"] == true {
+        Ok(())
+    } else {
+        Err(format!("no decision: {value}"))
+    }
+}
+
 /// Troca de layout como a pessoa faz (grade, colunas, uma ampliada) e confere, a cada troca, que cada página
 /// visível ficou do tamanho do seu lugar: página com o tamanho do layout anterior fica por cima das outras.
 async fn switch_layouts(app: &AppHandle) -> Result<(), String> {
@@ -290,6 +323,36 @@ async fn auto_hunt_panel(app: &AppHandle) -> Result<(), String> {
     auto_hunt_timer(app, id, &view).await?;
     let _ = view.window().close();
     println!("[selftest] auto hunt panel OK");
+    auto_prey_panel(app).await
+}
+
+/// O painel do auto prey abre pelo menu da conta, lê a própria conta e grava o modo das regiões clicado.
+async fn auto_prey_panel(app: &AppHandle) -> Result<(), String> {
+    let id = app.state::<Deck>().accounts().first().ok_or("no accounts")?.id;
+    main_thread(app, move |app| crate::menus::dispatch(app, &format!("acc:autopreypanel:{id}"))).await?;
+    let label = format!("autoprey-{}", id.simple());
+    let mut title = String::new();
+    for _ in 0..50 {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let Some(view) = app.get_webview(&label) else { continue };
+        title = webkit::call_async(&view, "return document.title", Duration::from_secs(5)).await.unwrap_or_default();
+        if title.contains("Auto prey ·") {
+            break;
+        }
+    }
+    if !title.contains("Auto prey ·") {
+        return Err(format!("auto prey panel did not load its account (title {title:?})"));
+    }
+    let view = app.get_webview(&label).ok_or("auto prey panel closed")?;
+    webkit::call_async(&view, "document.querySelector('[data-mode=keep]').click(); return true", Duration::from_secs(5)).await?;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let saved = app.state::<Deck>().read(|c| c.accounts.iter().find(|a| a.id == id).map(|a| a.auto_prey.clone()));
+    match saved {
+        Some(c) if c.region_mode == "keep" && c.simulate && !c.on => {}
+        other => return Err(format!("clicking \"As do jogo\" did not save the region mode ({other:?})")),
+    }
+    let _ = view.window().close();
+    println!("[selftest] auto prey panel OK");
     sniper_panel(app).await
 }
 

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "autoprey",
+  "description": "O painel do auto prey de cada conta",
+  "windows": ["autoprey-*"],
+  "permissions": ["core:default", "allow-autoprey-get", "allow-autoprey-set"]
+}

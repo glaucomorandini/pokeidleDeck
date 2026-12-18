@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-autoprey-get"
+description = "Enables the autoprey_get command without any pre-configured scope."
+commands.allow = ["autoprey_get"]
+
+[[permission]]
+identifier = "deny-autoprey-get"
+description = "Denies the autoprey_get command without any pre-configured scope."
+commands.deny = ["autoprey_get"]

@@ -23,6 +23,8 @@ pub struct Account {
     pub lives: AccountLives,
     #[serde(default)]
     pub auto_hunt: AutoHuntConfig,
+    #[serde(default)]
+    pub auto_prey: AutoPreyConfig,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -408,6 +410,124 @@ impl AutoHuntConfig {
     }
 }
 
+/// As regiões do Prey, na ordem do jogo (`PREY_REGIOES`).
+pub const PREY_REGIONS: [&str; 9] = ["kanto", "johto", "hoenn", "sinnoh", "unova", "kalos", "alola", "galar", "paldea"];
+/// Os bônus do Prey (`PREY_BONUS`): Dano, Defensivo, Capture Boost e Spawn.
+pub const PREY_BONUSES: [&str; 4] = ["dano", "defesa", "captura", "spawn"];
+
+/// Só os valores conhecidos, sem repetir, na ordem do jogo.
+fn known(values: &[String], valid: &[&str]) -> Vec<String> {
+    valid.iter().filter(|v| values.iter().any(|x| x.to_lowercase() == **v)).map(|v| v.to_string()).collect()
+}
+
+/// A meta de estrelas depois da escolha: rola as estrelas enquanto estiverem abaixo de `min`, até `budget_m` milhões
+/// por cartela.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PreyChaseStars {
+    pub on: bool,
+    pub min: i64,
+    pub budget_m: i64,
+}
+
+impl Default for PreyChaseStars {
+    fn default() -> Self {
+        Self { on: false, min: 4, budget_m: 10 }
+    }
+}
+
+/// A meta de bônus depois da escolha: rola o bônus enquanto ele não for um dos aceitos, até `budget_m` milhões por
+/// cartela.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PreyChaseBonus {
+    pub on: bool,
+    pub bonuses: Vec<String>,
+    pub budget_m: i64,
+}
+
+impl Default for PreyChaseBonus {
+    fn default() -> Self {
+        Self { on: false, bonuses: vec!["dano".into(), "captura".into(), "spawn".into()], budget_m: 10 }
+    }
+}
+
+/// O auto prey de uma conta, no formato que o `autoprey.js` lê em `configure`. Valores em ouro estão em milhões. Os
+/// números são com sinal e os textos são conferidos em `normalized`: um valor estranho num deck.json editado à mão vira
+/// o padrão, em vez de fazer o arquivo inteiro deixar de abrir.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AutoPreyConfig {
+    pub on: bool,
+    /// Calcula e registra o que faria, sem mandar nada ao jogo.
+    pub simulate: bool,
+    /// auto (as 2 de mais chance), fixed (`regions`) ou keep (as do jogo).
+    pub region_mode: String,
+    pub regions: Vec<String>,
+    /// A cartela 2 entra quando já está liberada (o deck nunca gasta diamantes).
+    pub use_card2: bool,
+    pub max_list_rolls: i64,
+    pub max_bonus_rolls: i64,
+    pub max_star_rolls: i64,
+    /// Os bônus atrás dos quais vale rolar quando a /hunt diz "daria mais com…".
+    pub repair_bonuses: Vec<String>,
+    /// E até quantas estrelas.
+    pub repair_max_stars: i64,
+    /// O teto do dia para as roladas antes da escolha (as metas têm o próprio).
+    pub daily_cap_m: i64,
+    /// Nunca deixa o ouro abaixo disto.
+    pub reserve_m: i64,
+    /// Uma opção cuja hunt abre até tantos níveis acima segura a lista: espera o nível em vez de rolar.
+    pub near_levels: i64,
+    pub chase_stars: PreyChaseStars,
+    pub chase_bonus: PreyChaseBonus,
+}
+
+impl Default for AutoPreyConfig {
+    fn default() -> Self {
+        Self {
+            on: false,
+            simulate: true,
+            region_mode: "auto".into(),
+            regions: Vec::new(),
+            use_card2: true,
+            max_list_rolls: 3,
+            max_bonus_rolls: 3,
+            max_star_rolls: 3,
+            repair_bonuses: vec!["dano".into(), "spawn".into()],
+            repair_max_stars: 3,
+            daily_cap_m: 50,
+            reserve_m: 0,
+            near_levels: 100,
+            chase_stars: PreyChaseStars::default(),
+            chase_bonus: PreyChaseBonus::default(),
+        }
+    }
+}
+
+impl AutoPreyConfig {
+    /// O que veio do painel ou de um deck.json editado à mão, dentro do que o `autoprey.js` entende.
+    pub fn normalized(mut self) -> Self {
+        self.regions = known(&self.regions, &PREY_REGIONS);
+        if !["auto", "fixed", "keep"].contains(&self.region_mode.as_str()) || (self.region_mode == "fixed" && self.regions.len() < 2) {
+            self.region_mode = "auto".into();
+        }
+        self.max_list_rolls = self.max_list_rolls.clamp(0, 10);
+        self.max_bonus_rolls = self.max_bonus_rolls.clamp(0, 10);
+        self.max_star_rolls = self.max_star_rolls.clamp(0, 10);
+        self.repair_bonuses = known(&self.repair_bonuses, &PREY_BONUSES);
+        self.repair_max_stars = self.repair_max_stars.clamp(1, 5);
+        self.daily_cap_m = self.daily_cap_m.clamp(0, 100_000);
+        self.reserve_m = self.reserve_m.clamp(0, 1_000_000);
+        self.near_levels = self.near_levels.clamp(0, 1000);
+        self.chase_stars.min = self.chase_stars.min.clamp(2, 5);
+        self.chase_stars.budget_m = self.chase_stars.budget_m.clamp(0, 100_000);
+        self.chase_bonus.bonuses = known(&self.chase_bonus.bonuses, &PREY_BONUSES);
+        self.chase_bonus.budget_m = self.chase_bonus.budget_m.clamp(0, 100_000);
+        self
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LayoutMode {
@@ -515,6 +635,7 @@ impl DeckConfig {
             restock: RestockConfig::default(),
             lives: AccountLives::default(),
             auto_hunt: AutoHuntConfig::default(),
+            auto_prey: AutoPreyConfig::default(),
         }
     }
 
@@ -802,5 +923,43 @@ mod tests {
         let id = Uuid::new_v4();
         let account: Account = serde_json::from_str(&format!(r#"{{"id":"{id}","name":"Main"}}"#)).unwrap();
         assert_eq!(account.auto_hunt, AutoHuntConfig::default());
+        assert_eq!(account.auto_prey, AutoPreyConfig::default());
+    }
+
+    #[test]
+    fn auto_prey_starts_in_simulation_and_serializes_like_autoprey_js_expects() {
+        let config = AutoPreyConfig::default();
+        assert!(config.simulate && !config.on);
+        let json = serde_json::to_value(&config).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "on": false, "simulate": true, "regionMode": "auto", "regions": [], "useCard2": true,
+                "maxListRolls": 3, "maxBonusRolls": 3, "maxStarRolls": 3, "repairBonuses": ["dano", "spawn"],
+                "repairMaxStars": 3, "dailyCapM": 50, "reserveM": 0, "nearLevels": 100,
+                "chaseStars": { "on": false, "min": 4, "budgetM": 10 },
+                "chaseBonus": { "on": false, "bonuses": ["dano", "captura", "spawn"], "budgetM": 10 }
+            })
+        );
+    }
+
+    #[test]
+    fn auto_prey_normalizes_a_hand_edited_deck() {
+        let wild: AutoPreyConfig = serde_json::from_str(
+            r#"{"regionMode":"fixed","regions":["Sinnoh","???","hoenn","sinnoh"],"maxListRolls":-2,"maxStarRolls":99,
+                "repairBonuses":["spawn","x","dano"],"repairMaxStars":0,"dailyCapM":-1,"nearLevels":5000,
+                "chaseStars":{"min":9,"budgetM":-3},"chaseBonus":{"bonuses":["defesa","captura"]}}"#,
+        )
+        .unwrap();
+        let fixed = wild.normalized();
+        assert_eq!((fixed.region_mode.as_str(), fixed.regions.clone()), ("fixed", vec!["hoenn".to_string(), "sinnoh".to_string()]));
+        assert_eq!((fixed.max_list_rolls, fixed.max_star_rolls, fixed.repair_max_stars), (0, 10, 1));
+        assert_eq!(fixed.repair_bonuses, vec!["dano".to_string(), "spawn".to_string()]);
+        assert_eq!((fixed.daily_cap_m, fixed.near_levels), (0, 1000));
+        assert_eq!((fixed.chase_stars.min, fixed.chase_stars.budget_m), (5, 0));
+        assert_eq!(fixed.chase_bonus.bonuses, vec!["defesa".to_string(), "captura".to_string()]);
+        assert_eq!(fixed.chase_bonus.budget_m, 10);
+        let one: AutoPreyConfig = serde_json::from_str(r#"{"regionMode":"fixed","regions":["kanto"]}"#).unwrap();
+        assert_eq!(one.normalized().region_mode, "auto", "fixas com menos de 2 regiões voltam ao automático");
     }
 }

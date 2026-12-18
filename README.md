@@ -83,6 +83,32 @@ Os [termos do jogo](https://pokeidle.io/terms) (seção 5, "Automação") permit
 quem joga na mão, sem explorar falhas, burlar limites ou sobrecarregar o servidor. Mesmo assim, a decisão final
 é da moderação: use por sua conta.
 
+### Auto prey
+
+O chip **Auto prey** do cabeçalho (ou **Auto prey…** no menu de cada conta) abre o painel da conta. Ligado, ele faz o
+Prey do dia (Mochila → Prey) sozinho, pela mesma conta que a /hunt mostra na janela do Prey. Ligar o auto prey liga a
+/hunt junto. Ele começa em **simulação**: calcula e registra o que faria, sem mandar nada ao jogo.
+
+1. O dia do Prey vira às 18:00 (Brasília). Entre 30 s e 2 min depois, ele escolhe as 2 regiões em que a roletada grátis
+   tem mais chance de já trazer uma opção aprovada. O painel também deixa fixar as regiões ou manter as do jogo.
+2. Faz a roletada grátis e pergunta à /hunt se alguma opção dá mais que a sua melhor hunt normal. Se dá, escolhe a de
+   mais XP/h.
+3. Se não dá, mas a /hunt diz que daria com um bônus e estrelas que o painel aceita ("daria mais com Dano ★★"), rola o
+   bônus ou as estrelas atrás disso. Se nem isso, rola a lista.
+4. Uma opção cuja hunt abre poucos níveis acima do seu (100, no painel) segura a lista: ele espera o nível e escolhe
+   quando ela passar.
+5. Depois de escolher, corre atrás das **metas** do painel: estrelas mínimas e bônus aceitos, cada uma com o seu teto de
+   ouro por cartela.
+
+- Cada categoria (lista, bônus, estrelas) custa 1 mi e dobra a cada roletada no dia (1, 2, 4, 8 mi…). Antes da escolha
+  valem o máximo de roladas por categoria, o teto do dia e a reserva de ouro.
+- Rolar troca o valor: as estrelas podem cair (55% de 1★, 30% de 2★, 10% de 3★, 4,5% de 4★ e 0,5% de 5★).
+- Ele nunca escolhe uma opção que a /hunt não aprova. Sem opção aprovada, a cartela fica sem escolha e é revista quando
+  o nível, o pokémon em campo ou a outra cartela mudam.
+- A cartela 2 só entra se já estiver liberada: o deck nunca gasta diamantes.
+- Com o auto hunt ligado, a escolha do Prey refaz o ranking na hora, e a conta vai para a hunt do Prey se ela render
+  mais.
+
 ### Sniper do Mercado
 
 O botão **Sniper** da barra de cima abre a janela do sniper do Mercado da Comunidade, com as regras de todas as contas

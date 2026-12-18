@@ -27,6 +27,8 @@ fn main() {
         "restock_set",
         "autohunt_get",
         "autohunt_set",
+        "autoprey_get",
+        "autoprey_set",
         "sniper_order",
         "sniper_event",
         "sniper_catalog",

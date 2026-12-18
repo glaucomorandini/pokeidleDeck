@@ -379,3 +379,19 @@ test("Trocar o objetivo refaz o ranking na hora", async () => {
   assert.deepEqual(g.switches().map((m) => m.slug), ["b"], "sem esperar os 5 min");
   assert.match(g.deck.summary().log.join("\n"), /objetivo: ouro\/h/);
 });
+
+test("O Prey do dia mudou (o auto prey escolheu): refaz o ranking na hora", async () => {
+  const prey = (pk) => ({ dia: "2027-01-15", cartelas: [pk ? { lista: [pk], pk, bonus: "dano", est: 2 } : null, null] });
+  const g = game({ eu: { huntSlug: "a", automation: { prey: prey(null) } }, linhas: [row("a", 100), row("b", 90)] });
+  g.deck.configure({ on: true, checkMinutes: 15 });
+  await g.run(21);
+  assert.equal(g.analyses.length, 1);
+  await g.run(60);
+  assert.equal(g.analyses.length, 1, "sem mudança, espera a checagem");
+  g.pih.eu = { ...g.pih.eu, automation: { prey: prey(7) } };
+  g.pih.linhas = [row("a", 100), row("b", 180)];
+  await g.run(2);
+  assert.equal(g.analyses.length, 2);
+  assert.deepEqual(g.switches(), [{ t: "hunt.select", slug: "b" }]);
+  assert.match(g.deck.summary().log.join("\n"), /Prey do dia mudou/);
+});

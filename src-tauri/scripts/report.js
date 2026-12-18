@@ -1,6 +1,7 @@
 // A página do jogo manda ao deck o resumo da recompra (o recompra.js acompanha o socket do jogo: ouro, estoque,
-// registro), o do auto hunt (autohunt.js) e se está na tela de login. Confere a cada segundo, mas só manda quando
-// algo mudou, e no máximo a cada 15 s sem mudança: cada relatório custa a ida ao deck e o redesenho da barra.
+// registro), o do auto hunt (autohunt.js), o do auto prey (autoprey.js) e se está na tela de login. Confere a cada
+// segundo, mas só manda quando algo mudou, e no máximo a cada 15 s sem mudança: cada relatório custa a ida ao deck e o
+// redesenho da barra.
 (() => {
   if (window.top !== window || window.__deckReport) return;
   Object.defineProperty(window, '__deckReport', { value: true });
@@ -29,6 +30,7 @@
       url: location.href,
       restock: s,
       autoHunt: (() => { try { return window.__deckAutoHunt ? window.__deckAutoHunt.summary() : null; } catch { return null; } })(),
+      autoPrey: (() => { try { return window.__deckAutoPrey ? window.__deckAutoPrey.summary() : null; } catch { return null; } })(),
       sniper: (() => { try { return window.__deckSniper ? window.__deckSniper.summary() : null; } catch { return null; } })(),
       official: (() => { try { return window.__deckRecompra.official(); } catch { return null; } })(),
     };

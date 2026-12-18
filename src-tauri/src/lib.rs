@@ -3,6 +3,7 @@ compile_error!("O PokeIdle Deck roda no macOS, Windows e Linux.");
 
 mod accounts;
 mod automation;
+mod autoprey;
 mod central;
 mod config;
 mod deck;
@@ -62,6 +63,7 @@ pub fn run() {
         .manage(menus::AppMenuState::default())
         .manage(prompt::PromptState::default())
         .manage(automation::Automation::default())
+        .manage(autoprey::AutoPrey::default())
         .manage(lives::Lives::default())
         .manage(points::Points::default())
         .manage(central::Central::default())
@@ -97,6 +99,8 @@ pub fn run() {
             automation::restock_set,
             automation::autohunt_get,
             automation::autohunt_set,
+            autoprey::autoprey_get,
+            autoprey::autoprey_set,
             sniper::sniper_order,
             sniper::sniper_event,
             sniper::sniper_catalog,
