@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { icons } from "./icons";
 
 type Rule = {
   id: string;
@@ -47,6 +48,10 @@ let info: Info | null = null;
 let kind: "item" | "pokemon" = "item";
 let category = "";
 let picked: { id: number; name: string } | null = null;
+/** A regra que está no formulário para editar; sem ela, o formulário cria uma nova. */
+let editing: string | null = null;
+/** A regra que está sendo arrastada: enquanto isso a lista não é refeita. */
+let dragging: string | null = null;
 
 // As categorias do filtro do Mercado do jogo, na ordem dele.
 const CATEGORIES: [string, string][] = [
@@ -146,7 +151,92 @@ function ruleText(r: Rule): string {
   return `${target}${filters ? ` (${filters})` : ""} · ${caps}`;
 }
 
+/** Põe a regra antes de outra (sem outra, no fim da lista). */
+function moveRule(id: string, before: string | null) {
+  save((c) => {
+    const from = c.rules.findIndex((r) => r.id === id);
+    if (from < 0 || id === before) return;
+    const [rule] = c.rules.splice(from, 1);
+    const to = before ? c.rules.findIndex((r) => r.id === before) : -1;
+    c.rules.splice(to < 0 ? c.rules.length : to, 0, rule);
+  });
+}
+
+/** Uma posição para cima (-1) ou para baixo (1), pelo teclado. */
+function stepRule(id: string, step: -1 | 1) {
+  const ids = (info?.config.rules ?? []).map((r) => r.id);
+  const at = ids.indexOf(id);
+  const to = at + step;
+  if (at < 0 || to < 0 || to >= ids.length) return;
+  // Para baixo, entra antes da que vem depois da vizinha.
+  moveRule(id, step < 0 ? ids[to] : ids[to + 1] ?? null);
+  document.activeElement?.closest(".sniper-rule")?.scrollIntoView({ block: "nearest" });
+}
+
+/**
+ * Arrastar pela alça, com eventos de ponteiro (o arrastar do HTML não funciona nas janelas do Tauri no Windows). A lista
+ * fica parada e uma linha mostra onde a regra entra; perto da borda, a lista rola. Esc desiste.
+ */
+function startDrag(e: PointerEvent, grip: HTMLElement, id: string) {
+  if (e.button !== 0 || dragging) return;
+  e.preventDefault();
+  const host = $("rules");
+  const rows = [...host.querySelectorAll<HTMLElement>(".sniper-rule")];
+  const from = rows.findIndex((row) => row.dataset.id === id);
+  let y = e.clientY;
+  let to = from;
+  dragging = id;
+  rows[from].classList.add("dragging");
+  grip.setPointerCapture(e.pointerId);
+
+  const mark = () => {
+    // Quantas linhas têm o meio acima do ponteiro: a regra entra depois delas.
+    to = rows.filter((row) => {
+      const box = row.getBoundingClientRect();
+      return y > box.top + box.height / 2;
+    }).length;
+    const moves = to !== from && to !== from + 1;
+    rows.forEach((row, i) => {
+      row.classList.toggle("drop-before", moves && i === to);
+      row.classList.toggle("drop-after", moves && to === rows.length && i === rows.length - 1);
+    });
+  };
+  const scroll = setInterval(() => {
+    const box = host.getBoundingClientRect();
+    const step = y < box.top + 30 ? -12 : y > box.bottom - 30 ? 12 : 0;
+    if (!step) return;
+    host.scrollTop += step;
+    mark();
+  }, 16);
+  const end = (drop: boolean) => {
+    clearInterval(scroll);
+    grip.removeEventListener("pointermove", onMove);
+    grip.removeEventListener("pointerup", onUp);
+    grip.removeEventListener("lostpointercapture", onCancel);
+    window.removeEventListener("keydown", onKey, true);
+    dragging = null;
+    if (drop && to !== from && to !== from + 1) moveRule(id, rows[to]?.dataset.id ?? null);
+    else renderRules();
+  };
+  const onMove = (ev: PointerEvent) => {
+    y = ev.clientY;
+    mark();
+  };
+  const onUp = () => end(true);
+  const onCancel = () => end(false);
+  const onKey = (ev: KeyboardEvent) => {
+    if (ev.key !== "Escape") return;
+    ev.preventDefault();
+    end(false);
+  };
+  grip.addEventListener("pointermove", onMove);
+  grip.addEventListener("pointerup", onUp);
+  grip.addEventListener("lostpointercapture", onCancel);
+  window.addEventListener("keydown", onKey, true);
+}
+
 function renderRules() {
+  if (dragging) return;
   const rules = info?.config.rules ?? [];
   $("rules-count").textContent = `${rules.filter((r) => r.on).length} ligadas`;
   const host = $("rules");
@@ -154,14 +244,34 @@ function renderRules() {
     host.replaceChildren(Object.assign(document.createElement("p"), { className: "info", textContent: "Nenhuma regra ainda. Crie uma ao lado." }));
     return;
   }
+  // A lista é refeita a cada mudança: o foco e a rolagem ficam onde estavam.
+  const focused = document.activeElement instanceof HTMLElement && host.contains(document.activeElement) ? document.activeElement : null;
+  const focusedRule = focused?.closest<HTMLElement>(".sniper-rule")?.dataset.id;
+  const focusedAct = focused?.dataset.act;
+  const scrollTop = host.scrollTop;
   host.replaceChildren(
     ...rules.map((r, i) => {
       const row = document.createElement("div");
-      row.className = `sniper-rule ${r.on ? "" : "off"} ${r.qty > 0 && r.bought >= r.qty ? "done" : ""}`;
+      row.className = `sniper-rule ${r.on ? "" : "off"} ${r.qty > 0 && r.bought >= r.qty ? "done" : ""} ${r.id === editing ? "editing" : ""}`;
+      row.dataset.id = r.id;
+      const grip = Object.assign(document.createElement("button"), { type: "button", className: "sniper-grip", innerHTML: icons.grip, title: "Arraste para mudar a ordem (ou use ↑ e ↓)" });
+      grip.dataset.act = "grip";
+      grip.setAttribute("aria-label", `Mudar a ordem da regra ${i + 1}`);
+      grip.onpointerdown = (e) => startDrag(e, grip, r.id);
+      grip.onkeydown = (e) => {
+        if (dragging || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+        e.preventDefault();
+        stepRule(r.id, e.key === "ArrowUp" ? -1 : 1);
+      };
       const sw = Object.assign(document.createElement("button"), { type: "button", className: "switch", role: "switch" });
+      sw.dataset.act = "switch";
       sw.setAttribute("aria-checked", String(r.on));
       sw.ariaLabel = "Regra ligada";
-      sw.onclick = () => save((c) => (c.rules[i].on = !c.rules[i].on));
+      sw.onclick = () =>
+        save((c) => {
+          const rule = c.rules.find((x) => x.id === r.id);
+          if (rule) rule.on = !rule.on;
+        });
       const text = document.createElement("div");
       text.className = "sniper-rule-text";
       const title = Object.assign(document.createElement("strong"), { textContent: `${i + 1}. ${ruleText(r)}` });
@@ -171,20 +281,27 @@ function renderRules() {
       text.append(title, sub);
       const tools = document.createElement("div");
       tools.className = "sniper-rule-tools";
-      const tool = (label: string, title: string, disabled: boolean, f: () => void) => {
-        const b = Object.assign(document.createElement("button"), { type: "button", textContent: label, title, disabled });
+      const tool = (act: string, icon: string, title: string, disabled: boolean, f: () => void) => {
+        const b = Object.assign(document.createElement("button"), { type: "button", innerHTML: icon, title, disabled });
+        b.dataset.act = act;
+        b.setAttribute("aria-label", title);
         b.onclick = f;
         return b;
       };
       tools.append(
-        tool("↑", "Subir (a primeira regra que casa leva)", i === 0, () => save((c) => c.rules.splice(i - 1, 0, ...c.rules.splice(i, 1)))),
-        tool("↓", "Descer", i === rules.length - 1, () => save((c) => c.rules.splice(i + 1, 0, ...c.rules.splice(i, 1)))),
-        tool("✕", "Apagar a regra", false, () => save((c) => c.rules.splice(i, 1))),
+        tool("top", icons.toTop, "Pôr no topo (a primeira regra que casa leva)", i === 0, () => moveRule(r.id, rules[0].id)),
+        tool("edit", icons.pencil, "Editar a regra", false, () => startEdit(r.id)),
+        tool("delete", icons.x, "Apagar a regra", false, () => save((c) => (c.rules = c.rules.filter((x) => x.id !== r.id)))),
       );
-      row.append(sw, text, tools);
+      row.append(grip, sw, text, tools);
       return row;
     }),
   );
+  host.scrollTop = scrollTop;
+  if (focusedRule && focusedAct) {
+    const row = [...host.querySelectorAll<HTMLElement>(".sniper-rule")].find((x) => x.dataset.id === focusedRule);
+    row?.querySelector<HTMLElement>(`[data-act="${focusedAct}"]`)?.focus({ preventScroll: true });
+  }
 }
 
 function renderFeed() {
@@ -218,9 +335,27 @@ function renderScanState() {
     : "";
 }
 
+/**
+ * As contas que podem comprar. Ao editar, entra também a da regra, mesmo desligada; se ela saiu do deck, a pessoa escolhe
+ * outra (a primeira da lista não entra sozinha no lugar dela).
+ */
+function renderAccounts(value = $<HTMLSelectElement>("account").value) {
+  const rule = info?.config.rules.find((r) => r.id === editing);
+  const accounts = (info?.accounts ?? []).filter((a) => !a.off || a.id === rule?.account);
+  const options = accounts.map((a): [string, string] => [a.id, `${a.name}${a.nick ? ` (${a.nick})` : ""}${a.off ? " · desligada" : ""}`]);
+  const known = accounts.some((a) => a.id === value);
+  if (!known && rule) options.unshift(["", "Escolha a conta…"]);
+  fillSelect($("account"), options, known ? value : rule ? "" : accounts[0]?.id ?? "");
+}
+
 function render() {
   if (!info) return;
   const c = info.config;
+  if (editing && !c.rules.some((r) => r.id === editing)) {
+    // A regra em edição foi apagada.
+    clearForm();
+    $("new-info").textContent = "";
+  }
   $("on").setAttribute("aria-checked", String(c.on));
   $<HTMLInputElement>("simulate").checked = c.simulate;
   const banner = $("banner");
@@ -238,7 +373,10 @@ function render() {
   fillSelect($("interval"), [["15", "15 s"], ["30", "30 s"], ["60", "60 s"], ["120", "120 s"]], String(c.intervalSecs));
   const accounts = info.accounts.filter((a) => !a.off);
   fillSelect($("scanner"), [["", "Automática (a 1ª ligada)"], ...accounts.map((a): [string, string] => [a.id, a.name])], c.scanner ?? "");
-  fillSelect($("account"), accounts.map((a): [string, string] => [a.id, `${a.name}${a.nick ? ` (${a.nick})` : ""}`]), $<HTMLSelectElement>("account").value || accounts[0]?.id || "");
+  renderAccounts();
+  $("new-title").textContent = editing ? "Editar regra" : "Nova regra";
+  $("add").textContent = editing ? "Salvar" : "Adicionar regra";
+  $("cancel").hidden = !editing;
   for (const [id, value] of [["floor-gold", c.floorGold], ["floor-gems", c.floorGems]] as const) {
     const input = $<HTMLInputElement>(id);
     if (document.activeElement !== input) input.value = n(value);
@@ -268,7 +406,45 @@ function resolve(text: string): { id: number; name: string } | null {
   return found ? { id: found.id, name: found.name } : null;
 }
 
-function addRule() {
+/** O formulário vazio, para uma regra nova. */
+function clearForm() {
+  editing = null;
+  category = "";
+  picked = null;
+  for (const id of ["search", "max-gold", "max-gems", "min-level"]) $<HTMLInputElement>(id).value = "";
+  for (const id of ["shiny", "p5", "infinite"]) $<HTMLInputElement>(id).checked = false;
+  $<HTMLInputElement>("qty").value = "1";
+}
+
+/** Leva a regra ao formulário. Ela segue valendo como está até salvar. */
+function startEdit(id: string) {
+  const r = info?.config.rules.find((x) => x.id === id);
+  if (!r) return;
+  clearForm();
+  editing = id;
+  kind = r.kind;
+  const target = r.kind === "item" ? r.itemId : r.speciesId;
+  if (target) {
+    $<HTMLInputElement>("search").value = r.name || `#${target}`;
+    picked = r.name ? { id: target, name: r.name.trim() } : null;
+  }
+  $<HTMLInputElement>("shiny").checked = r.shiny;
+  $<HTMLInputElement>("p5").checked = r.p5;
+  $<HTMLInputElement>("min-level").value = r.minLevel ? n(r.minLevel) : "";
+  $<HTMLInputElement>("max-gold").value = r.maxGold ? n(r.maxGold) : "";
+  $<HTMLInputElement>("max-gems").value = r.maxGems ? n(r.maxGems) : "";
+  $<HTMLInputElement>("infinite").checked = r.qty === 0;
+  $<HTMLInputElement>("qty").value = n(r.qty || 1);
+  renderAccounts(r.account ?? "");
+  $("new-info").textContent = r.bought > 0 ? `Já comprou ${n(r.bought)}, e a quantidade é o total: para comprar mais 5, ponha ${n(r.bought + 5)}.` : "";
+  render();
+  $("new-title").scrollIntoView({ block: "nearest" });
+  const cap = $<HTMLInputElement>(r.maxGold || !r.maxGems ? "max-gold" : "max-gems");
+  cap.focus();
+  cap.select();
+}
+
+function saveForm() {
   if (!info) return;
   const say = (text: string) => ($("new-info").textContent = text);
   const search = $<HTMLInputElement>("search");
@@ -282,22 +458,33 @@ function addRule() {
   if (!account) return say("Escolha a conta que compra.");
   const shiny = kind === "pokemon" && $<HTMLInputElement>("shiny").checked;
   const p5 = kind === "pokemon" && $<HTMLInputElement>("p5").checked;
+  const old = info.config.rules.find((r) => r.id === editing);
+  const itemId = kind === "item" ? target!.id : 0;
+  const speciesId = kind === "pokemon" ? target?.id ?? null : null;
+  // Outro item ou outra espécie é outra regra: ganha um id novo, e o que a antiga comprou não conta para ela.
+  const same = !!old && old.kind === kind && old.itemId === itemId && old.speciesId === speciesId;
   const rule: Rule = {
-    id: crypto.randomUUID(),
-    on: true,
+    id: same ? old.id : crypto.randomUUID(),
+    on: old?.on ?? true,
     kind,
-    name: target?.name ?? "",
-    itemId: kind === "item" ? target!.id : 0,
-    speciesId: kind === "pokemon" ? target?.id ?? null : null,
+    name: target?.name || (same ? old.name : ""),
+    itemId,
+    speciesId,
     shiny,
     p5,
     minLevel: kind === "pokemon" ? readCount($<HTMLInputElement>("min-level")) : 0,
     maxGold: maxGold || null,
     maxGems: maxGems || null,
     qty: $<HTMLInputElement>("infinite").checked ? 0 : Math.max(1, readCount($<HTMLInputElement>("qty"))),
-    bought: 0,
+    bought: same ? old.bought : 0,
     account,
   };
+  if (old) {
+    clearForm();
+    save((c) => (c.rules = c.rules.map((r) => (r.id === old.id ? rule : r))));
+    say(`Regra salva: ${ruleText(rule)}.${rule.qty > 0 && rule.bought >= rule.qty ? " Ela já comprou essa quantidade: aumente para comprar mais." : ""}`);
+    return;
+  }
   save((c) => c.rules.push(rule));
   say(`Regra adicionada: ${ruleText(rule)}.`);
   search.value = "";
@@ -336,7 +523,12 @@ const radar = (shiny: boolean) => {
 };
 $("radar-shiny").addEventListener("click", () => radar(true));
 $("radar-p5").addEventListener("click", () => radar(false));
-$("add").addEventListener("click", addRule);
+$("add").addEventListener("click", saveForm);
+$("cancel").addEventListener("click", () => {
+  clearForm();
+  $("new-info").textContent = "";
+  render();
+});
 
 listen<Info>("sniper-state", (e) => {
   info = e.payload;

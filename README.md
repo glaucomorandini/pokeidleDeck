@@ -120,8 +120,10 @@ teto em ouro e/ou em gemas, uma quantidade (ou sem limite) e a conta que compra.
 - Todo anúncio fica retido 2 min antes de poder ser comprado, e os pedidos dos 3 s seguintes entram num sorteio com
   chance igual para todos (termos do jogo, seção 13). A conta compradora manda um único pedido dentro dessa janela,
   nunca antes, e nunca repete o pedido.
-- A primeira regra da lista que casa com um anúncio leva; duas contas suas nunca disputam o mesmo anúncio, e os
-  anúncios das suas contas ficam de fora. O deck confere cada ordem de novo contra a regra antes de passar adiante.
+- A primeira regra da lista que casa com um anúncio leva: arraste pela alça para mudar a ordem, ou mande a regra para o
+  topo. O lápis edita a regra; o que ela já comprou continua contando, a não ser que o item ou a espécie mude.
+- Duas contas suas nunca disputam o mesmo anúncio, e os anúncios das suas contas ficam de fora. O deck confere cada
+  ordem de novo contra a regra antes de passar adiante.
 - Antes de comprar, a conta confere o saldo e o piso ("nunca deixar o ouro/as gemas abaixo de").
 - **Começa em simulação:** o registro mostra o que compraria, sem gastar. Desligue a simulação para comprar de verdade.
 - Com a verificação em duas etapas pedindo código nas compras, aquela conta não compra (o sniper não contorna o

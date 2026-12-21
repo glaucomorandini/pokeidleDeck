@@ -1610,7 +1610,7 @@ body.sniper main {
 }
 .sniper-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr);
   gap: 12px;
   align-items: start;
 }
@@ -1663,6 +1663,36 @@ body.dialog label.stack input {
   border-radius: 8px;
   background: var(--back);
 }
+.sniper-rule.editing {
+  box-shadow: inset 0 0 0 1px var(--active);
+}
+.sniper-rule.dragging {
+  opacity: 0.45;
+}
+.sniper-rule.drop-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.sniper-rule.drop-after {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.sniper-rule .sniper-grip {
+  width: 20px;
+  height: 30px;
+  flex-shrink: 0;
+  padding: 0;
+  margin: 0 -4px 0 -4px;
+  border: none;
+  background: transparent;
+  color: var(--faint);
+  cursor: grab;
+  touch-action: none;
+}
+.sniper-rule .sniper-grip:hover {
+  color: var(--text);
+}
+.sniper-rule.dragging .sniper-grip {
+  cursor: grabbing;
+}
 .sniper-rule.off .sniper-rule-text,
 .sniper-rule.done .sniper-rule-text {
   opacity: 0.55;
@@ -1688,6 +1718,8 @@ body.dialog label.stack input {
   gap: 4px;
 }
 .sniper-rule-tools button {
+  display: grid;
+  place-items: center;
   width: 26px;
   height: 26px;
   padding: 0;

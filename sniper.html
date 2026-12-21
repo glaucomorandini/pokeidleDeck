@@ -67,7 +67,10 @@
             <button type="button" class="link" id="radar-shiny">qualquer shiny</button>
             <button type="button" class="link" id="radar-p5">qualquer P5</button>
           </div>
-          <div class="actions"><button type="button" class="primary" id="add">Adicionar regra</button></div>
+          <div class="actions">
+            <button type="button" id="cancel" hidden>Cancelar</button>
+            <button type="button" class="primary" id="add">Adicionar regra</button>
+          </div>
           <p class="info" id="new-info"></p>
         </section>
 
@@ -94,8 +97,8 @@
         Uma conta só olha o Mercado, no intervalo escolhido, e cada regra compra pela conta dela. Todo anúncio fica retido
         2 min antes de poder ser comprado, e os pedidos dos 3 s seguintes entram num sorteio com chance igual para todos
         (termos do jogo, seção 13): o sniper manda um único pedido dentro dessa janela, nunca antes. A primeira regra da
-        lista que casar com um anúncio leva. Anúncios das suas contas ficam de fora. Começa em simulação: o registro mostra
-        o que compraria, sem gastar nada.
+        lista que casar com um anúncio leva: arraste as regras pela alça para mudar a ordem. Anúncios das suas contas ficam
+        de fora. Começa em simulação: o registro mostra o que compraria, sem gastar nada.
       </p>
     </main>
   </body>
