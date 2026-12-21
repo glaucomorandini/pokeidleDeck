@@ -8,8 +8,12 @@
 // - A COMPRADORA: confere o saldo (com o piso) e manda um único `market.comprar` num instante sorteado entre 0,3 e 2,5 s
 //   depois de o anúncio ficar comprável. Os pedidos que chegam nos 3 s depois da retenção entram num sorteio com chance
 //   igual para todos (termos do jogo, seção 13): chegar antes não dá vantagem, e o sniper nunca pede de novo o mesmo
-//   anúncio. A compra confirmada vem no evento `marketComprado`; um `erro` logo depois é recusa (vendido, sorteio,
-//   saldo). Com a verificação em duas etapas pedindo código nas compras, a conta para e avisa: o sniper não contorna.
+//   anúncio. O jogo responde sem dizer qual anúncio: o aviso `market.sorteio` (o pedido entrou no sorteio), depois
+//   `marketComprado` (com o total e a moeda pagos) ou o aviso `market.sorteioPerdeu`; fora do sorteio, um `erro` logo
+//   depois é recusa. A confirmação fica com a compra de mesmo total e moeda; os avisos, com a mais antiga no sorteio
+//   (os sorteios terminam na ordem em que os anúncios liberam). Uma confirmação que chega depois de a ordem já ter
+//   saído como recusada ou sem resposta ainda conta como compra.
+//   Com a verificação em duas etapas pedindo código nas compras, a conta para e avisa: o sniper não contorna.
 //
 // O deck configura (`configure`), passa as ordens (`buy`) e lê o resumo (`summary`); as ordens e os resultados vão ao
 // deck pelos comandos `sniper_order` e `sniper_event`.
@@ -21,6 +25,14 @@
   const BUY_TO = 2500;
   const REFUSE_WINDOW = 5000; // um `erro` até 5 s depois do pedido é a recusa dele
   const CONFIRM_WINDOW = 20000; // sem confirmação nem recusa em 20 s, fica como "sem resposta"
+  // Avisos (`aviso` da batalha, ou `erro`) que não recusam o pedido: ele entrou no sorteio da liberação (ou entra logo
+  // depois dele). O resultado vem depois: `marketComprado`, ou outro aviso do Mercado (perdeu o sorteio, saldo).
+  const DRAW_NOTICES = new Set(['market.sorteio', 'market.sorteioEspera']);
+  // Até 60 s depois de uma compra, o que o jogo manda sobre ela vai cru para o arquivo do deck (`sniper-log.jsonl`),
+  // para conferir o protocolo; e só nesse tempo uma confirmação sem id pode ficar com ela.
+  const TRACE_WINDOW = 60000;
+  const TRACE_MAX = 40;
+  const TRACE_SIZE = 8000;
   const SEEN_MAX = 5000;
   const WANTED = new Set(['welcome', 'estado', 'market', 'batalha', 'erro']);
   const ITEM_CATALOGS = ['assets/items.json'];
@@ -42,6 +54,7 @@
   const buys = new Map(); // id do anúncio → { order, timer, sentAt, done }
   let lastSent = null;
   let tfaBlocked = false;
+  let traced = 0;
 
   const invoke = (cmd, args) => {
     const f = window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke;
@@ -69,8 +82,14 @@
     });
   }
 
+  const listening = () => [...buys.values()].some((b) => b.sentAt && Date.now() - b.sentAt < TRACE_WINDOW);
+
   function receive(data) {
     if (typeof data !== 'string') return;
+    if (data.length < TRACE_SIZE && traced < TRACE_MAX && /orteio|ompr|"t":"erro"|"orbs":/.test(data) && listening()) {
+      traced++;
+      report({ kind: 'trace', data });
+    }
     const head = /^\{"t":"([^"]*)"/.exec(data);
     if (!head || !WANTED.has(head[1])) return;
     const t = head[1];
@@ -80,7 +99,7 @@
       // O saldo e o nick: só vale abrir o pacote quando ele traz um dos dois.
       if (t === 'estado' && !/"(gold|orbs|nick)":/.test(data)) return;
     }
-    if (t === 'batalha' && !data.includes('"marketComprado"')) return;
+    if (t === 'batalha' && !/"(marketComprado|mktSorteio|market\.)/.test(data)) return;
     let m;
     try {
       m = JSON.parse(data);
@@ -98,9 +117,13 @@
     } else if (t === 'market') {
       onMarket(m);
     } else if (t === 'batalha') {
-      for (const e of m.ev ?? []) if (e?.k === 'marketComprado') bought(e);
+      for (const e of m.ev ?? []) {
+        if (e?.k === 'marketComprado') bought(e);
+        else if (e?.k === 'mktSorteio' && e.fase === 'fim') drawEnded(e);
+        else if (e?.k === 'aviso' && String(e.msg ?? '').startsWith('market.')) notice(String(e.msg));
+      }
     } else if (t === 'erro') {
-      refused(m);
+      notice(String(m.chave || m.msg || 'sem motivo'));
     }
   }
 
@@ -289,35 +312,106 @@
     const entry = buys.get(id);
     if (!entry || entry.done) return;
     const o = entry.order;
-    if (!send({ t: 'market.comprar', id: Number(o.offerId) || o.offerId, qtd: o.qty, preco: o.price, moeda: o.currency })) {
+    const msg = { t: 'market.comprar', id: Number(o.offerId) || o.offerId, qtd: o.qty, preco: o.price, moeda: o.currency };
+    if (!send(msg)) {
       finish(id, 'refused', 'o jogo não está conectado');
       return;
     }
     entry.sentAt = Date.now();
     lastSent = id;
+    traced = 0;
+    report({ kind: 'trace', sent: msg });
     setTimeout(() => {
       const e = buys.get(id);
       if (e && !e.done) finish(id, 'noanswer', 'o jogo não confirmou a compra (provavelmente perdeu o sorteio)');
     }, CONFIRM_WINDOW);
   }
 
-  function finish(id, kind, detail) {
+  function finish(id, kind, detail, extra = {}) {
     const entry = buys.get(id);
     if (!entry || entry.done) return;
     entry.done = true;
+    entry.kind = kind;
     clearTimeout(entry.timer);
-    report({ ...entry.order, kind, detail });
+    report({ ...entry.order, ...extra, kind, detail });
+  }
+
+  /** As compras enviadas que ainda esperam resposta, da mais antiga para a mais nova. */
+  const waiting = () => [...buys].filter(([, b]) => b.sentAt && !b.done).sort((a, b) => a[1].sentAt - b[1].sentAt);
+
+  /**
+   * A compra de uma confirmação: pelo id do anúncio, quando vem; senão, entre as enviadas nos últimos 60 s que ainda não
+   * compraram (as que esperam primeiro, a mais antiga antes), a de mesma moeda e mesmo total (ou parte dele, em lote);
+   * sem total, a primeira delas; com um total que não bate com nenhuma, só a mais antiga no sorteio.
+   */
+  function buyOf(e) {
+    for (const id of [e?.id, e?.anuncioId, e?.anuncio?.id]) {
+      if (id != null && buys.has(String(id))) return String(id);
+    }
+    const now = Date.now();
+    const recent = [...buys]
+      .filter(([, b]) => b.sentAt && now - b.sentAt < TRACE_WINDOW && b.kind !== 'bought' && (!e?.moeda || b.order.currency === e.moeda))
+      .sort((a, b) => Number(a[1].done) - Number(b[1].done) || a[1].sentAt - b[1].sentAt);
+    const total = Number(e?.total);
+    if (!(total > 0)) return recent[0]?.[0] ?? null;
+    const price = (b) => Number(b.order.price);
+    const units = (b) => total / price(b);
+    const hit = recent.find(([, b]) => Math.abs(price(b) * Number(b.order.qty) - total) < 0.5)
+      ?? recent.find(([, b]) => price(b) > 0 && units(b) <= Number(b.order.qty) && Math.abs(units(b) - Math.round(units(b))) < 1e-6)
+      ?? recent.find(([, b]) => !b.done && b.inDraw);
+    return hit?.[0] ?? null;
   }
 
   function bought(e) {
-    const id = String(e?.id ?? '');
-    if (buys.has(id)) finish(id, 'bought', e.descricao ? String(e.descricao) : 'comprado');
+    const id = buyOf(e);
+    const entry = id && buys.get(id);
+    if (!entry) return;
+    const detail = e.descricao ? String(e.descricao) : 'comprado';
+    // Num lote, o total pago diz quantas unidades vieram.
+    const total = Number(e.total);
+    const price = Number(entry.order.price);
+    const qty = total > 0 && price > 0 ? Math.max(1, Math.round(total / price)) : entry.order.qty;
+    if (!entry.done) {
+      finish(id, 'bought', detail, { qty });
+      return;
+    }
+    // A confirmação chegou depois de a ordem já ter saído como recusada ou sem resposta: a compra vale e conta.
+    if (entry.kind !== 'bought') {
+      entry.kind = 'bought';
+      report({ ...entry.order, qty, kind: 'bought', detail });
+    }
   }
 
-  function refused(m) {
+  /** O fim do sorteio da liberação (quando o jogo manda): levou, perdeu ou não passou. */
+  function drawEnded(e) {
+    if (e.ok) {
+      bought(e);
+      return;
+    }
+    const id = buyOf(e);
+    if (!id || buys.get(id).done) return;
+    finish(id, 'refused', e.perdeu ? 'perdeu o sorteio da liberação' : `o jogo recusou (${String(e.msg ?? 'sem motivo')})`);
+  }
+
+  /**
+   * Um aviso ou erro do jogo, sem id. O de que o pedido entrou no sorteio marca a compra mais antiga que ainda não
+   * estava nele; uma recusa do Mercado fica com a mais antiga no sorteio; fora do sorteio, um erro até 5 s depois do
+   * último pedido é a recusa dele.
+   */
+  function notice(why) {
+    const now = Date.now();
+    if (DRAW_NOTICES.has(why)) {
+      const hit = waiting().find(([, b]) => !b.inDraw && now - b.sentAt <= REFUSE_WINDOW);
+      if (hit) hit[1].inDraw = true;
+      return;
+    }
+    const drawing = why.startsWith('market.') && waiting().find(([, b]) => b.inDraw);
+    if (drawing) {
+      finish(drawing[0], 'refused', why === 'market.sorteioPerdeu' ? 'perdeu o sorteio da liberação' : `o jogo recusou (${why})`);
+      return;
+    }
     const entry = lastSent && buys.get(lastSent);
-    if (!entry || entry.done || Date.now() - entry.sentAt > REFUSE_WINDOW) return;
-    const why = String(m.chave || m.msg || 'sem motivo');
+    if (!entry || entry.done || entry.inDraw || now - entry.sentAt > REFUSE_WINDOW) return;
     if (/tfa|2fa|duas etapas|codigo|código/i.test(why)) tfaBlocked = true;
     finish(lastSent, 'refused', `o jogo recusou (${why})`);
   }

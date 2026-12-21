@@ -24,6 +24,7 @@ use uuid::Uuid;
 pub const SNIPER_JS: &str = include_str!("../scripts/sniper.js");
 const WINDOW: &str = "sniper";
 const LOG_MAX: usize = 200;
+const LOG_FILE_MAX: u64 = 2 * 1024 * 1024;
 const EVAL_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Default)]
@@ -34,6 +35,8 @@ pub struct Sniper {
     catalog: Mutex<Option<Value>>,
     /// A consultora da última vez que a configuração foi mandada às páginas.
     scanner: Mutex<Option<Uuid>>,
+    /// Uma linha por vez no `sniper-log.jsonl` (as páginas mandam eventos ao mesmo tempo).
+    file: Mutex<()>,
 }
 
 fn connected(app: &AppHandle, id: Uuid) -> bool {
@@ -131,8 +134,26 @@ pub fn on_report(app: &AppHandle, id: Uuid, report: &Value) {
     }
 }
 
+/// Cada linha do registro também vai para o `sniper-log.jsonl` da pasta de dados (o painel só guarda a sessão).
+/// Passado de 2 MB, o arquivo vira `sniper-log.old.jsonl` e começa de novo.
+fn persist(app: &AppHandle, entry: &Value) {
+    use std::io::Write;
+    let line = format!("{entry}\n");
+    let sniper = app.state::<Sniper>();
+    let _guard = sniper.file.lock().unwrap();
+    let dir = deck::data_dir(app);
+    let path = dir.join("sniper-log.jsonl");
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > LOG_FILE_MAX) {
+        let _ = std::fs::rename(&path, dir.join("sniper-log.old.jsonl"));
+    }
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = file.write_all(line.as_bytes());
+    }
+}
+
 fn log(app: &AppHandle, mut entry: Value) {
     entry["at"] = json!(deck::now_ms());
+    persist(app, &entry);
     {
         let sniper = app.state::<Sniper>();
         let mut log = sniper.log.lock().unwrap();
@@ -264,16 +285,22 @@ pub fn sniper_event(app: AppHandle, webview: Webview, event: Value) {
     let kind = event["kind"].as_str().unwrap_or_default().to_owned();
     let offer = event["offerId"].as_str().unwrap_or_default().to_owned();
     let name = account_name(&app, source);
+    // O que o jogo respondeu logo depois de uma compra, cru: só no arquivo, para conferir o protocolo.
+    if kind == "trace" {
+        persist(&app, &json!({ "at": deck::now_ms(), "kind": kind, "account": source, "accountName": name, "event": event }));
+        return;
+    }
     log(&app, json!({ "kind": kind, "account": source, "accountName": name, "detail": event["detail"], "order": event }));
     match kind.as_str() {
         "bought" => {
             let qty = event["qty"].as_u64().unwrap_or(1) as u32;
             let rule_id = event["ruleId"].as_str().and_then(|s| Uuid::parse_str(s).ok());
-            app.state::<Deck>().update(|c| {
-                if let Some(rule) = c.sniper.rules.iter_mut().find(|r| Some(r.id) == rule_id) {
-                    rule.bought = rule.bought.saturating_add(qty);
-                }
+            let counted = app.state::<Deck>().update(|c| {
+                c.sniper.rules.iter_mut().find(|r| Some(r.id) == rule_id).map(|rule| rule.bought = rule.bought.saturating_add(qty)).is_some()
             });
+            if !counted {
+                log(&app, json!({ "kind": "ignored", "account": source, "accountName": name, "detail": "comprou, mas a regra da ordem não existe mais: não contou", "order": event }));
+            }
             release(&app, &offer);
             push_all(&app);
             emit_state(&app);

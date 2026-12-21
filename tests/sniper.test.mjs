@@ -97,8 +97,10 @@ function game() {
     await flush();
   };
   const orders = () => calls.filter((c) => c.cmd === "sniper_order").map((c) => c.args.order);
-  const events = () => calls.filter((c) => c.cmd === "sniper_event").map((c) => c.args.event);
-  return { deck: page.__deckSniper, socket, sent, calls, advance, orders, events, now: () => clock };
+  const all = () => calls.filter((c) => c.cmd === "sniper_event").map((c) => c.args.event);
+  const events = () => all().filter((e) => e.kind !== "trace");
+  const traces = () => all().filter((e) => e.kind === "trace");
+  return { deck: page.__deckSniper, socket, sent, calls, advance, orders, events, traces, now: () => clock };
 }
 
 const pokeRule = (extra = {}) => ({ id: "r1", on: true, kind: "pokemon", name: "", maxGold: 1000, qty: 0, ...extra });
@@ -218,6 +220,139 @@ test("A compradora manda um único pedido dentro da janela do sorteio e confirma
   await g.advance(30_000);
   assert.deepEqual(g.events().map((e) => e.kind), ["scheduled", "bought"]);
   assert.equal(g.sent.length, 1, "nunca pede de novo");
+});
+
+test("O aviso de que o pedido entrou no sorteio não é recusa: a confirmação depois conta", async () => {
+  const g = buyer();
+  g.deck.buy(order({ buyableAt: T0 }));
+  await g.advance(10);
+  g.socket.emit({ t: "erro", chave: "market.sorteio" });
+  await g.advance(3_000);
+  g.socket.emit({ t: "batalha", ev: [{ k: "marketComprado", id: 7, sorteio: true, descricao: "Pikachu Lv 50" }] });
+  await g.advance(30_000);
+  assert.deepEqual(g.events().map((e) => e.kind), ["scheduled", "bought"]);
+});
+
+test("No sorteio, a recusa do Mercado vale mesmo passados os 5 s", async () => {
+  const g = buyer();
+  g.deck.buy(order({ buyableAt: T0 }));
+  await g.advance(10);
+  g.socket.emit({ t: "erro", chave: "market.sorteio" });
+  await g.advance(6_000);
+  g.socket.emit({ t: "erro", chave: "chat.espera" });
+  g.socket.emit({ t: "erro", chave: "market.sorteioPerdeu" });
+  await g.advance(10);
+  assert.deepEqual(g.events().map((e) => e.kind), ["scheduled", "refused"]);
+  assert.match(g.events().at(-1).detail, /perdeu o sorteio/);
+});
+
+test("Confirmação que chega depois de \"sem resposta\" ainda conta como compra, uma vez", async () => {
+  const g = buyer();
+  g.deck.buy(order({ buyableAt: T0 }));
+  await g.advance(25_000);
+  assert.equal(g.events().at(-1).kind, "noanswer");
+  const done = { t: "batalha", ev: [{ k: "marketComprado", id: 7, descricao: "Pikachu Lv 50" }] };
+  g.socket.emit(done);
+  g.socket.emit(done);
+  await g.advance(10);
+  assert.deepEqual(g.events().map((e) => e.kind), ["scheduled", "noanswer", "bought"]);
+});
+
+test("Confirmação com outro id fica com a última compra enviada há pouco", async () => {
+  const g = buyer();
+  g.deck.buy(order({ buyableAt: T0 }));
+  await g.advance(10);
+  g.socket.emit({ t: "erro", chave: "market.sorteio" });
+  g.socket.emit({ t: "batalha", ev: [{ k: "marketComprado", id: 99_123, descricao: "1x Fire Stone" }] });
+  await g.advance(10);
+  assert.deepEqual(g.events().map((e) => e.kind), ["scheduled", "bought"]);
+  assert.equal(g.events().at(-1).offerId, "7");
+  g.socket.emit({ t: "batalha", ev: [{ k: "marketComprado", id: 99_124, descricao: "outra" }] });
+  await g.advance(10);
+  assert.equal(g.events().length, 2, "a compra já confirmada não conta de novo");
+});
+
+test("Confirmação de fora da janela de 60 s não vira compra do sniper", async () => {
+  const g = buyer();
+  g.deck.buy(order({ buyableAt: T0 }));
+  await g.advance(61_000);
+  g.socket.emit({ t: "batalha", ev: [{ k: "marketComprado", id: 99_123, descricao: "compra à mão" }] });
+  await g.advance(10);
+  assert.deepEqual(g.events().map((e) => e.kind), ["scheduled", "noanswer"]);
+});
+
+test("Fim do sorteio (mktSorteio): levou conta, perdeu recusa", async () => {
+  const won = buyer();
+  won.deck.buy(order({ buyableAt: T0 }));
+  await won.advance(10);
+  won.socket.emit({ t: "batalha", ev: [{ k: "mktSorteio", id: 7, fase: "fim", ok: true, descricao: "Pikachu" }] });
+  await won.advance(10);
+  assert.deepEqual(won.events().map((e) => e.kind), ["scheduled", "bought"]);
+  const lost = buyer();
+  lost.deck.buy(order({ buyableAt: T0 }));
+  await lost.advance(10);
+  lost.socket.emit({ t: "batalha", ev: [{ k: "mktSorteio", id: 7, fase: "fim", perdeu: true }] });
+  await lost.advance(10);
+  assert.deepEqual(lost.events().map((e) => e.kind), ["scheduled", "refused"]);
+  assert.match(lost.events().at(-1).detail, /perdeu o sorteio/);
+});
+
+test("Depois de uma compra, o que o jogo responde vai cru ao deck por 60 s", async () => {
+  const g = buyer();
+  g.deck.buy(order({ buyableAt: T0 }));
+  await g.advance(10);
+  g.socket.emit({ t: "erro", chave: "market.sorteio" });
+  g.socket.emit({ t: "campo", mobs: [] });
+  await g.advance(61_000);
+  g.socket.emit({ t: "erro", chave: "chat.espera" });
+  const traces = g.traces();
+  assert.deepEqual(JSON.parse(JSON.stringify(traces[0].sent)), { t: "market.comprar", id: 7, qtd: 1, preco: 900, moeda: "gold" });
+  assert.equal(traces.length, 2, "o pedido e o aviso; nem o campo, nem o que veio depois dos 60 s");
+  assert.match(traces[1].data, /market\.sorteio/);
+});
+
+// O formato real (sniper-log.jsonl de 18/12/2026): avisos na batalha e a confirmação sem id, com total e moeda.
+const aviso = (msg) => ({ t: "batalha", ev: [{ k: "aviso", msg }] });
+const comprado = (descricao, total, moeda) => ({ t: "batalha", ev: [{ k: "marketComprado", descricao, total, moeda, sobra: 0, trancado: false }] });
+
+test("Sorteios em paralelo: perdeu fica com a mais antiga, a confirmação com a de mesmo total", async () => {
+  const g = buyer();
+  g.socket.emit({ t: "estado", estado: { orbs: 5_000 } });
+  g.deck.buy(order({ offerId: "3868350", name: "Rock Stone", qty: 4, price: 10, currency: "gold", buyableAt: T0 }));
+  await g.advance(500);
+  g.socket.emit(aviso("market.sorteio"));
+  g.deck.buy(order({ offerId: "3862032", name: "AoE TM Disk Piece", qty: 7, price: 390, currency: "orb", buyableAt: T0 }));
+  await g.advance(500);
+  g.socket.emit(aviso("market.sorteio"));
+  await g.advance(1_000);
+  g.socket.emit(comprado("7× AoE TM Disk Piece", 2730, "orb"));
+  g.socket.emit(aviso("market.sorteioPerdeu"));
+  await g.advance(10);
+  const done = g.events().filter((e) => e.kind !== "scheduled").map((e) => [e.offerId, e.kind, e.qty]);
+  assert.deepEqual(done, [["3862032", "bought", 7], ["3868350", "refused", 4]]);
+  assert.match(g.events().at(-1).detail, /perdeu o sorteio/);
+});
+
+test("Lote comprado em parte: conta as unidades pagas", async () => {
+  const g = buyer();
+  g.socket.emit({ t: "estado", estado: { orbs: 5_000 } });
+  g.deck.buy(order({ offerId: "3864743", name: "Mega Stone Fragment", qty: 3, price: 95, currency: "orb", buyableAt: T0 }));
+  await g.advance(10);
+  g.socket.emit(aviso("market.sorteio"));
+  g.socket.emit(comprado("2× Mega Stone Fragment", 190, "orb"));
+  await g.advance(10);
+  assert.equal(g.events().at(-1).kind, "bought");
+  assert.equal(g.events().at(-1).qty, 2);
+});
+
+test("Confirmação de outra moeda ou de outro total não vira compra do sniper", async () => {
+  const g = buyer();
+  g.deck.buy(order({ buyableAt: T0 }));
+  await g.advance(10);
+  g.socket.emit(comprado("1× Fire Stone", 50, "orb"));
+  g.socket.emit(comprado("1× Fire Stone", 1234, "gold"));
+  await g.advance(10);
+  assert.deepEqual(g.events().map((e) => e.kind), ["scheduled"]);
 });
 
 test("Já liberado: compra na hora", async () => {
