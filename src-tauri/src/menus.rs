@@ -212,22 +212,28 @@ pub fn zoom_menu(app: AppHandle, window: Window, x: f64, y: f64) -> Result<(), S
 
 #[tauri::command]
 pub fn ultra_menu(app: AppHandle, window: Window, x: f64, y: f64) -> Result<(), String> {
-    let (ultra, reduce, fps) = app.state::<Deck>().read(|c| (c.ultra, c.reduce_motion, c.fps_limit));
+    let (ultra, out, reduce, fps) = app.state::<Deck>().read(|c| {
+        let out = c.ultra && c.accounts.iter().any(|a| a.skip_ultra);
+        (c.ultra, out, c.reduce_motion, c.fps_limit)
+    });
     let build = || -> tauri::Result<Menu<Wry>> {
         let limit = Submenu::new(&app, "Limite de quadros do jogo", true)?;
         for level in FPS_LIMITS {
             let text = if level == 0 { "Sem limite (o ritmo do monitor)".to_owned() } else { format!("{level} por segundo") };
             limit.append(&CheckMenuItem::with_id(&app, format!("deck:fps:{level}"), text, true, level == fps, None::<&str>)?)?;
         }
-        Menu::with_items(
-            &app,
-            &[
-                &item(&app, "deck:ultra", if ultra { "Desligar o ULTRA" } else { "Ligar o ULTRA (em todas as contas)" }, true, None)?,
-                &PredefinedMenuItem::separator(&app)?,
-                &CheckMenuItem::with_id(&app, "deck:motion", "Menos animações", true, reduce, None::<&str>)?,
-                &limit,
-            ],
-        )
+        let menu = Menu::new(&app)?;
+        // Com conta fora do ULTRA, a primeira opção põe todas de volta (o "ligar em todas" de sempre).
+        if out {
+            menu.append(&item(&app, "deck:ultra-all", "Pôr todas as contas no ULTRA", true, None)?)?;
+        }
+        menu.append_items(&[
+            &item(&app, "deck:ultra", if ultra { "Desligar o ULTRA" } else { "Ligar o ULTRA (em todas as contas)" }, true, None)?,
+            &PredefinedMenuItem::separator(&app)?,
+            &CheckMenuItem::with_id(&app, "deck:motion", "Menos animações", true, reduce, None::<&str>)?,
+            &limit,
+        ])?;
+        Ok(menu)
     };
     let menu = build().map_err(|e| e.to_string())?;
     popup_at(&app, &window, &menu, x, y)
@@ -238,9 +244,9 @@ pub fn account_menu(app: AppHandle, window: Window, id: Uuid) -> Result<(), Stri
     let accounts = app.state::<Deck>().accounts();
     let Some(index) = accounts.iter().position(|a| a.id == id) else { return Ok(()) };
     let account = &accounts[index];
-    let focused = app
+    let (focused, ultra, in_ultra) = app
         .state::<Deck>()
-        .read(|c| c.layout == LayoutMode::Focus && c.focused == Some(id));
+        .read(|c| (c.layout == LayoutMode::Focus && c.focused == Some(id), c.ultra, c.in_ultra(id)));
     let entry = |action: &str, text: &str, enabled: bool| item(&app, format!("acc:{action}:{id}"), text, enabled, None);
     let swap_submenu = || -> tauri::Result<Submenu<Wry>> {
         let submenu = Submenu::new(&app, "Trocar de lugar com", accounts.len() > 1)?;
@@ -263,6 +269,14 @@ pub fn account_menu(app: AppHandle, window: Window, id: Uuid) -> Result<(), Stri
                 &entry("reload", "Recarregar a página", !account.off)?,
                 &entry("mute", if account.muted { "Ligar o som" } else { "Desligar o som" }, true)?,
                 &entry("rename", "Renomear…", true)?,
+                &CheckMenuItem::with_id(
+                    &app,
+                    format!("acc:ultra:{id}"),
+                    if ultra { "ULTRA nesta conta" } else { "ULTRA nesta conta (ligue o ULTRA no deck)" },
+                    ultra && !account.off,
+                    in_ultra,
+                    None::<&str>,
+                )?,
                 &entry("restock", "Recompra…", true)?,
                 &entry("autohuntpanel", "Auto hunt…", true)?,
                 &CheckMenuItem::with_id(
@@ -328,6 +342,7 @@ pub fn dispatch(app: &AppHandle, action: &str) {
                     }
                 }
                 "mute" => accounts::toggle_mute(app, id),
+                "ultra" => automation::toggle_account_ultra(app, id),
                 "reload" => accounts::reload(app, id),
                 "rename" => crate::prompt::rename(app, id, "Renomear conta"),
                 "swap" => {
@@ -394,6 +409,7 @@ pub fn dispatch(app: &AppHandle, action: &str) {
             }
         }
         (Some("deck"), Some("ultra")) => automation::set_ultra(app, !deck.read(|c| c.ultra)),
+        (Some("deck"), Some("ultra-all")) => automation::set_ultra(app, true),
         (Some("deck"), Some("hunt")) => crate::hunt::set(app, !deck.read(|c| c.hunt)),
         (Some("deck"), Some("sniper")) => crate::sniper::open(app),
         (Some("deck"), Some("motion")) => automation::set_reduce_motion(app, !deck.read(|c| c.reduce_motion)),

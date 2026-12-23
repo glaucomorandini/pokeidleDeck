@@ -15,6 +15,7 @@ type Pane = {
   restockOn: boolean;
   autoHuntOn: boolean;
   autoPreyOn: boolean;
+  ultra: boolean;
   rect: Rect | null;
 };
 type LayoutMode = "grid" | "columns" | "focus";
@@ -260,7 +261,9 @@ function renderTop(v: DeckView) {
     button.lastChild!.textContent = text;
   };
   pill("#echo", v.echo, v.echo ? "Eco ligado" : "Eco");
-  pill("#ultra", v.ultra, v.ultra ? "ULTRA ligado" : "ULTRA");
+  const running = v.panes.filter((p) => !p.off);
+  const inUltra = running.filter((p) => p.ultra).length;
+  pill("#ultra", v.ultra, !v.ultra ? "ULTRA" : inUltra < running.length ? `ULTRA ${inUltra}/${running.length}` : "ULTRA ligado");
   pill("#sniper", v.sniperOn, v.sniperOn ? (v.sniperSimulate ? "Sniper · simulação" : "Sniper ligado") : "Sniper");
   $("#ultra-menu").classList.toggle("on", v.ultra);
 
@@ -309,6 +312,18 @@ function renderHeader(v: DeckView, pane: Pane, r: Rect): HTMLElement {
   }
 
   const actions = el("div", { className: "actions" });
+  if (!pane.off && v.ultra) {
+    actions.append(
+      actionButton(
+        icons.zap,
+        pane.ultra
+          ? "Tirar só esta conta do ULTRA, para mexer no jogo (as outras continuam no ULTRA)"
+          : "Esta conta está fora do ULTRA: clique para pôr de volta",
+        () => action(`acc:ultra:${pane.id}`),
+        pane.ultra ? "" : "ultra-out",
+      ),
+    );
+  }
   if (!pane.off) {
     actions.append(
       actionButton(pane.muted ? icons.muted : icons.sound, pane.muted ? "Ligar o som desta conta" : "Desligar o som desta conta", () => action(`acc:mute:${pane.id}`)),

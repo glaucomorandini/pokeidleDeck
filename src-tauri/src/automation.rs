@@ -77,11 +77,14 @@ pub fn on_game_loaded(app: &AppHandle, id: Uuid) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let Some(webview) = app.get_webview(&accounts::label(&id)) else { return };
-        let (ultra, reduce_motion, fps_limit) = app.state::<Deck>().read(|c| (c.ultra, c.reduce_motion, c.fps_limit));
+        let (ultra, in_ultra, reduce_motion, fps_limit) =
+            app.state::<Deck>().read(|c| (c.ultra, c.in_ultra(id), c.reduce_motion, c.fps_limit));
         let _ = webkit::call_async(&webview, &motion_script(reduce_motion), EVAL_TIMEOUT).await;
         let _ = webkit::call_async(&webview, &fps_script(fps_limit), EVAL_TIMEOUT).await;
+        // Com o ULTRA ligado no deck, a conta de fora também é conferida: o jogo guarda a escolha e entraria sozinho.
         if ultra {
-            let _ = webkit::call_async(&webview, &SET_ULTRA_JS.replace("ON", "true"), EVAL_TIMEOUT).await;
+            let script = SET_ULTRA_JS.replace("ON", if in_ultra { "true" } else { "false" });
+            let _ = webkit::call_async(&webview, &script, EVAL_TIMEOUT).await;
         }
         push_restock(&app, id).await;
         push_auto_hunt(&app, id).await;
@@ -122,35 +125,51 @@ pub fn set_fps_limit(app: &AppHandle, fps: u32) {
     }
 }
 
+/// O ULTRA em todas as contas (as exceções saem).
 pub fn set_ultra(app: &AppHandle, on: bool) {
-    app.state::<Deck>().update(|c| c.ultra = on);
+    app.state::<Deck>().update(|c| c.set_ultra(on));
     deck::refresh(app);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let script = SET_ULTRA_JS.replace("ON", if on { "true" } else { "false" });
-        let mut failed = Vec::new();
-        for (_, name, webview) in game_webviews(&app) {
-            if !on_game(&webview) {
-                continue;
-            }
-            let ok = webkit::call_async(&webview, &script, EVAL_TIMEOUT).await.as_deref() == Ok("true");
-            if !ok {
-                failed.push(name);
-            }
-        }
-        if !failed.is_empty() {
-            app.dialog()
-                .message(format!(
-                    "Não consegui {} o ULTRA em: {}.\n\nO deck usa o interruptor do próprio jogo (Configurações → \
-                     Desempenho → Modo ULTRA Economia): recarregue a conta e tente de novo, ou ligue por lá.",
-                    if on { "ligar" } else { "desligar" },
-                    failed.join(", ")
-                ))
-                .title("ULTRA")
-                .kind(MessageDialogKind::Warning)
-                .show(|_| {});
-        }
+        apply_ultra(&app, game_webviews(&app), on).await;
     });
+}
+
+/// Tira só esta conta do ULTRA (para mexer no jogo dela), ou põe de volta; as outras continuam como estão.
+pub fn toggle_account_ultra(app: &AppHandle, id: Uuid) {
+    let Some(on) = app.state::<Deck>().update(|c| c.toggle_account_ultra(id)) else { return };
+    deck::refresh(app);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let pages = game_webviews(&app).into_iter().filter(|(account, _, _)| *account == id).collect();
+        apply_ultra(&app, pages, on).await;
+    });
+}
+
+async fn apply_ultra(app: &AppHandle, pages: Vec<(Uuid, String, Webview)>, on: bool) {
+    let script = SET_ULTRA_JS.replace("ON", if on { "true" } else { "false" });
+    let mut failed = Vec::new();
+    for (_, name, webview) in pages {
+        if !on_game(&webview) {
+            continue;
+        }
+        let ok = webkit::call_async(&webview, &script, EVAL_TIMEOUT).await.as_deref() == Ok("true");
+        if !ok {
+            failed.push(name);
+        }
+    }
+    if !failed.is_empty() {
+        app.dialog()
+            .message(format!(
+                "Não consegui {} o ULTRA em: {}.\n\nO deck usa o interruptor do próprio jogo (Configurações → \
+                 Desempenho → Modo ULTRA Economia): recarregue a conta e tente de novo, ou ligue por lá.",
+                if on { "ligar" } else { "desligar" },
+                failed.join(", ")
+            ))
+            .title("ULTRA")
+            .kind(MessageDialogKind::Warning)
+            .show(|_| {});
+    }
 }
 
 pub fn set_echo(app: &AppHandle, on: bool) {

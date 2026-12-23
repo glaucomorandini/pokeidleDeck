@@ -412,6 +412,11 @@ button.chip.waiting:hover {
   color: var(--text);
 }
 
+.pane-header .actions button.ultra-out {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
 .pane-header .actions button.power.off {
   background: var(--accent-bg);
   color: var(--accent);

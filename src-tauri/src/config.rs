@@ -21,6 +21,10 @@ pub struct Account {
     pub off: bool,
     #[serde(default)]
     pub muted: bool,
+    /// Fica fora do ULTRA com ele ligado no deck, para mexer no jogo desta conta. Ligar (ou desligar) o ULTRA em
+    /// todas as contas tira a exceção.
+    #[serde(default)]
+    pub skip_ultra: bool,
     #[serde(default)]
     pub restock: RestockConfig,
     #[serde(default)]
@@ -485,10 +489,34 @@ impl DeckConfig {
             name,
             off: false,
             muted: false,
+            skip_ultra: false,
             restock: RestockConfig::default(),
             auto_hunt: AutoHuntConfig::default(),
             auto_prey: AutoPreyConfig::default(),
         }
+    }
+
+    /// A conta fica no ULTRA: ele está ligado no deck e ela não é exceção.
+    pub fn in_ultra(&self, id: Uuid) -> bool {
+        self.ultra && self.accounts.iter().any(|a| a.id == id && !a.skip_ultra)
+    }
+
+    /// Liga ou desliga o ULTRA em todas as contas: as exceções saem.
+    pub fn set_ultra(&mut self, on: bool) {
+        self.ultra = on;
+        for account in &mut self.accounts {
+            account.skip_ultra = false;
+        }
+    }
+
+    /// Tira a conta do ULTRA, ou põe de volta. Só vale com o ULTRA ligado no deck; devolve se a conta ficou no ULTRA.
+    pub fn toggle_account_ultra(&mut self, id: Uuid) -> Option<bool> {
+        if !self.ultra {
+            return None;
+        }
+        let account = self.account_mut(id)?;
+        account.skip_ultra = !account.skip_ultra;
+        Some(!account.skip_ultra)
     }
 
     pub fn account_mut(&mut self, id: Uuid) -> Option<&mut Account> {
@@ -647,6 +675,25 @@ mod tests {
     }
 
     #[test]
+    fn one_account_leaves_ultra_and_turning_it_on_everywhere_brings_it_back() {
+        let mut config = two_accounts();
+        let (a, b) = (config.accounts[0].id, config.accounts[1].id);
+        assert_eq!(config.toggle_account_ultra(a), None, "com o ULTRA desligado no deck não há exceção");
+        config.set_ultra(true);
+        assert!(config.in_ultra(a) && config.in_ultra(b));
+        assert_eq!(config.toggle_account_ultra(a), Some(false));
+        assert!(!config.in_ultra(a) && config.in_ultra(b), "só a conta escolhida sai");
+        assert_eq!(config.toggle_account_ultra(a), Some(true));
+        assert_eq!(config.toggle_account_ultra(b), Some(false));
+        config.set_ultra(true);
+        assert!(config.in_ultra(a) && config.in_ultra(b), "ligar em todas tira a exceção");
+        config.toggle_account_ultra(a);
+        config.set_ultra(false);
+        config.set_ultra(true);
+        assert!(config.in_ultra(a), "desligar em todas também");
+    }
+
+    #[test]
     fn old_config_without_new_fields_still_loads() {
         let config: DeckConfig = serde_json::from_str(
             r#"{"accounts":[{"id":"6fda33fe-b867-4342-9331-6e953f252a08","name":"Main"}],"stacked":true}"#,
@@ -654,6 +701,7 @@ mod tests {
         .unwrap();
         assert_eq!(config.accounts[0].name, "Main");
         assert!(!config.accounts[0].off);
+        assert!(!config.accounts[0].skip_ultra);
         assert_eq!(config.zoom, 1.0);
         assert!(config.reduce_motion);
         assert_eq!(config.fps_limit, DEFAULT_FPS_LIMIT);

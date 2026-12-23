@@ -42,7 +42,9 @@ macOS, WebView2/Edge no Windows). Nasceu como a versão para Mac do
 - **Recompra:** compra pokébolas, poções e revives no Market quando o estoque fica abaixo do mínimo que você
   escolher, sem gastar abaixo de um piso de ouro. Pode pôr a poção escolhida em 1º na fila do "Usar Poções".
 - **Eco:** o que você faz numa conta se repete nas outras.
-- **ULTRA** e **menos animações:** deixam o jogo mais leve com várias contas abertas.
+- **ULTRA** e **menos animações:** deixam o jogo mais leve com várias contas abertas. Com o ULTRA ligado, o raio no
+  cabeçalho de uma conta (ou **ULTRA nesta conta**, no menu dela) tira só ela do ULTRA, para mexer no jogo, e põe de
+  volta. A pílula mostra quantas estão no ULTRA, e **Pôr todas as contas no ULTRA** (na setinha) desfaz as exceções.
 - **Limite de quadros** (na setinha do ULTRA): o mapa do jogo pinta até 30 quadros por segundo em cada conta, de
   fábrica, em vez do ritmo do monitor. Em máquina fraca ou sem placa de vídeo (uma VDI, por exemplo), 15 ou 10
   aliviam bem o processador. O jogo anda na mesma velocidade, só com menos quadros.

@@ -116,6 +116,8 @@ pub struct PaneView {
     pub restock_on: bool,
     pub auto_hunt_on: bool,
     pub auto_prey_on: bool,
+    /// No ULTRA: ligado no deck e a conta não é exceção.
+    pub ultra: bool,
     /// Relativo à webview do deck; `None` é conta escondida pelo modo ampliada.
     pub rect: Option<layout::Rect>,
 }
@@ -337,6 +339,7 @@ pub fn view(app: &AppHandle) -> Option<DeckView> {
                     restock_on: account.restock.on,
                     auto_hunt_on: account.auto_hunt.on,
                     auto_prey_on: account.auto_prey.on,
+                    ultra: config.ultra && !account.skip_ultra,
                     rect,
                 }
             })
