@@ -6,6 +6,10 @@ pub const MAX_ACCOUNTS: usize = 4;
 
 pub const ZOOM_LEVELS: [f64; 9] = [0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5];
 
+/// Os limites de quadros por segundo das páginas do jogo; 0 é sem limite (o ritmo do monitor).
+pub const FPS_LIMITS: [u32; 5] = [0, 30, 20, 15, 10];
+pub const DEFAULT_FPS_LIMIT: u32 = 30;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Account {
@@ -414,6 +418,8 @@ pub struct DeckConfig {
     pub ultra: bool,
     /// A página vê o "reduzir movimento" ligado e o jogo corta as animações contínuas.
     pub reduce_motion: bool,
+    /// Quadros por segundo da cena do jogo em cada conta (`FPS_LIMITS`); 0 é sem limite.
+    pub fps_limit: u32,
     /// A extensão /hunt (onde caçar) injetada nas contas.
     pub hunt: bool,
     /// O sniper do Mercado da Comunidade: uma conta consulta, cada regra compra pela sua conta.
@@ -436,6 +442,7 @@ impl Default for DeckConfig {
             maximized: false,
             ultra: false,
             reduce_motion: true,
+            fps_limit: DEFAULT_FPS_LIMIT,
             hunt: false,
             sniper: SniperConfig::default(),
         }
@@ -454,6 +461,9 @@ impl DeckConfig {
             config.accounts.push(first);
         }
         config.zoom = closest_zoom(config.zoom);
+        if !FPS_LIMITS.contains(&config.fps_limit) {
+            config.fps_limit = DEFAULT_FPS_LIMIT;
+        }
         config.fix_focus();
         config
     }
@@ -646,6 +656,7 @@ mod tests {
         assert!(!config.accounts[0].off);
         assert_eq!(config.zoom, 1.0);
         assert!(config.reduce_motion);
+        assert_eq!(config.fps_limit, DEFAULT_FPS_LIMIT);
         assert_eq!(config.accounts[0].restock.balls.id, ULTRA_BALL);
     }
 

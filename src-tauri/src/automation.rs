@@ -77,8 +77,9 @@ pub fn on_game_loaded(app: &AppHandle, id: Uuid) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let Some(webview) = app.get_webview(&accounts::label(&id)) else { return };
-        let (ultra, reduce_motion) = app.state::<Deck>().read(|c| (c.ultra, c.reduce_motion));
+        let (ultra, reduce_motion, fps_limit) = app.state::<Deck>().read(|c| (c.ultra, c.reduce_motion, c.fps_limit));
         let _ = webkit::call_async(&webview, &motion_script(reduce_motion), EVAL_TIMEOUT).await;
+        let _ = webkit::call_async(&webview, &fps_script(fps_limit), EVAL_TIMEOUT).await;
         if ultra {
             let _ = webkit::call_async(&webview, &SET_ULTRA_JS.replace("ON", "true"), EVAL_TIMEOUT).await;
         }
@@ -99,6 +100,24 @@ pub fn set_reduce_motion(app: &AppHandle, reduce: bool) {
     for (_, _, webview) in game_webviews(app) {
         tauri::async_runtime::spawn(async move {
             let _ = webkit::call_async(&webview, &motion_script(reduce), EVAL_TIMEOUT).await;
+        });
+    }
+}
+
+fn fps_script(fps: u32) -> String {
+    format!("return window.__deckFps ? window.__deckFps.set({fps}) : null;")
+}
+
+/// O limite de quadros vale na hora em todas as contas (e nas que abrirem depois, pelo script da criação).
+pub fn set_fps_limit(app: &AppHandle, fps: u32) {
+    if !crate::config::FPS_LIMITS.contains(&fps) {
+        return;
+    }
+    app.state::<Deck>().update(|c| c.fps_limit = fps);
+    deck::refresh(app);
+    for (_, _, webview) in game_webviews(app) {
+        tauri::async_runtime::spawn(async move {
+            let _ = webkit::call_async(&webview, &fps_script(fps), EVAL_TIMEOUT).await;
         });
     }
 }

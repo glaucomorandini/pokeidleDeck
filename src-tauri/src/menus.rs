@@ -3,7 +3,7 @@
 
 use crate::{
     accounts, automation,
-    config::{LayoutMode, MAX_ACCOUNTS, ZOOM_LEVELS},
+    config::{LayoutMode, FPS_LIMITS, MAX_ACCOUNTS, ZOOM_LEVELS},
     deck::{self, Deck},
 };
 use std::sync::Mutex;
@@ -212,14 +212,20 @@ pub fn zoom_menu(app: AppHandle, window: Window, x: f64, y: f64) -> Result<(), S
 
 #[tauri::command]
 pub fn ultra_menu(app: AppHandle, window: Window, x: f64, y: f64) -> Result<(), String> {
-    let (ultra, reduce) = app.state::<Deck>().read(|c| (c.ultra, c.reduce_motion));
+    let (ultra, reduce, fps) = app.state::<Deck>().read(|c| (c.ultra, c.reduce_motion, c.fps_limit));
     let build = || -> tauri::Result<Menu<Wry>> {
+        let limit = Submenu::new(&app, "Limite de quadros do jogo", true)?;
+        for level in FPS_LIMITS {
+            let text = if level == 0 { "Sem limite (o ritmo do monitor)".to_owned() } else { format!("{level} por segundo") };
+            limit.append(&CheckMenuItem::with_id(&app, format!("deck:fps:{level}"), text, true, level == fps, None::<&str>)?)?;
+        }
         Menu::with_items(
             &app,
             &[
                 &item(&app, "deck:ultra", if ultra { "Desligar o ULTRA" } else { "Ligar o ULTRA (em todas as contas)" }, true, None)?,
                 &PredefinedMenuItem::separator(&app)?,
                 &CheckMenuItem::with_id(&app, "deck:motion", "Menos animações", true, reduce, None::<&str>)?,
+                &limit,
             ],
         )
     };
@@ -391,6 +397,11 @@ pub fn dispatch(app: &AppHandle, action: &str) {
         (Some("deck"), Some("hunt")) => crate::hunt::set(app, !deck.read(|c| c.hunt)),
         (Some("deck"), Some("sniper")) => crate::sniper::open(app),
         (Some("deck"), Some("motion")) => automation::set_reduce_motion(app, !deck.read(|c| c.reduce_motion)),
+        (Some("deck"), Some("fps")) => {
+            if let Some(fps) = rest.and_then(|r| r.parse::<u32>().ok()) {
+                automation::set_fps_limit(app, fps);
+            }
+        }
         (Some("deck"), Some("echo")) => automation::set_echo(app, !app.state::<automation::Automation>().echo()),
         _ => {}
     }

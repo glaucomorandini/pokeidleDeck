@@ -31,6 +31,7 @@ const RECOMPRA_JS: &str = include_str!("../scripts/recompra.js");
 const AUTOHUNT_JS: &str = include_str!("../scripts/autohunt.js");
 const REPORT_JS: &str = include_str!("../scripts/report.js");
 const KEYS_JS: &str = include_str!("../scripts/keys.js");
+const FPS_JS: &str = include_str!("../scripts/fps.js");
 
 const DELETE_LABEL: &str = "Remover e apagar dados";
 const KEEP_LABEL: &str = "Remover e manter dados";
@@ -50,8 +51,9 @@ fn webview(app: &AppHandle, id: Uuid) -> Option<Webview> {
 pub fn spawn(window: &Window, account: &Account) -> tauri::Result<Webview> {
     let id = account.id;
     let page = Page { keep_running_hidden: true };
-    let reduce_motion = window.app_handle().state::<Deck>().read(|c| c.reduce_motion);
+    let (reduce_motion, fps_limit) = window.app_handle().state::<Deck>().read(|c| (c.reduce_motion, c.fps_limit));
     let motion = automation::MOTION_JS.replace("__DECK_REDUCE_MOTION__", if reduce_motion { "true" } else { "false" });
+    let fps = FPS_JS.replace("__DECK_FPS__", &fps_limit.to_string());
     let url = GAME_URL.parse().unwrap();
     #[cfg(all(target_os = "linux", debug_assertions))]
     let url = crate::linux_selftest::fixture_url().unwrap_or(url);
@@ -59,6 +61,7 @@ pub fn spawn(window: &Window, account: &Account) -> tauri::Result<Webview> {
     let builder = webkit::prepare(window.app_handle(), builder, Some(id), page)
         .background_throttling(BackgroundThrottlingPolicy::Disabled)
         .initialization_script(KEYS_JS)
+        .initialization_script(fps)
         .initialization_script(motion)
         .initialization_script(automation::ECHO_JS)
         .initialization_script(RECOMPRA_JS)
