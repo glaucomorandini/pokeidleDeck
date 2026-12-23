@@ -1,6 +1,6 @@
 //! WebKitGTK guarda os dados de cada conta no diretório do seu UUID.
 use crate::{
-    accounts, deck,
+    deck,
     page::{self, Page},
 };
 use gtk::prelude::*;
@@ -118,24 +118,6 @@ pub async fn call_async(view: &Webview, script: &str, timeout: Duration) -> Resu
         .await
         .map_err(|_| "WebKitGTK: tempo esgotado")?
         .map_err(|_| "WebKitGTK: página fechada")?
-}
-
-pub async fn cookies(
-    app: &AppHandle,
-    store: Uuid,
-    domain: &str,
-) -> Result<Vec<(String, String)>, String> {
-    let page = app
-        .get_webview(&accounts::label(&store))
-        .ok_or("página fechada")?;
-    let url = format!("https://{domain}/")
-        .parse()
-        .map_err(|_| "domínio inválido")?;
-    let cookies = page.cookies_for_url(url).map_err(|e| e.to_string())?;
-    Ok(cookies
-        .into_iter()
-        .map(|c| (c.name().to_owned(), c.value().to_owned()))
-        .collect())
 }
 
 // O encerramento dos processos de rede é assíncrono. pending_delete garante que a

@@ -2,7 +2,7 @@
 //! da main thread no Windows (`deck::create_pages`), por isso atualizam o deck com `refresh_later`.
 
 use crate::{
-    automation, lives,
+    automation,
     config::{Account, MAX_ACCOUNTS},
     deck::{self, Deck, Status},
     page::Page,
@@ -49,7 +49,7 @@ fn webview(app: &AppHandle, id: Uuid) -> Option<Webview> {
 
 pub fn spawn(window: &Window, account: &Account) -> tauri::Result<Webview> {
     let id = account.id;
-    let page = Page { autoplay: false, keep_running_hidden: true, block_ads: false };
+    let page = Page { keep_running_hidden: true };
     let reduce_motion = window.app_handle().state::<Deck>().read(|c| c.reduce_motion);
     let motion = automation::MOTION_JS.replace("__DECK_REDUCE_MOTION__", if reduce_motion { "true" } else { "false" });
     let url = GAME_URL.parse().unwrap();
@@ -212,7 +212,6 @@ pub fn remove(app: &AppHandle, id: Uuid, delete_data: bool) {
         let _ = webview.close();
     }
     deck.forget(id);
-    lives::close(app, id);
     deck::refresh(app);
     #[cfg(not(target_os = "linux"))]
     if delete_data {
@@ -282,12 +281,7 @@ pub fn set_off(app: &AppHandle, id: Uuid, off: bool) {
             let _ = webview.hide();
         }
         deck.set_runtime(id, |r| *r = Default::default());
-        lives::close(app, id);
     } else {
-        #[cfg(not(target_os = "linux"))]
-        if deck.read(|c| c.lives_accounts().contains(&id)) {
-            lives::open(app, id);
-        }
         match webview(app, id) {
             Some(webview) => {
                 deck.set_runtime(id, |r| *r = Default::default());
@@ -379,8 +373,6 @@ pub async fn account_report(app: AppHandle, webview: Webview, report: serde_json
     if let Some(id) = id_from_label(webview.label()) {
         app.state::<Deck>().set_report(id, report.clone());
         automation::on_report(&app, id, &report);
-        #[cfg(not(target_os = "linux"))]
-        crate::official::on_report(&app, &report);
         let _ = app.emit_to("deck", "report", serde_json::json!({ "id": id, "report": report }));
     }
 }

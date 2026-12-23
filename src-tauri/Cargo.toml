@@ -28,7 +28,6 @@ tokio = { version = "1", features = ["time", "sync"] }
 ureq = { version = "2", default-features = false, features = ["json", "native-tls"] }
 native-tls = "0.2"
 zip = { version = "2", default-features = false, features = ["deflate"] }
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
@@ -45,7 +44,7 @@ libc = "0.2"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["NSView", "NSWindow", "NSResponder", "objc2-core-foundation"] }
 objc2-foundation = "0.3"
-objc2-web-kit = { version = "0.3", features = ["WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore", "WKPreferences", "WKContentWorld", "WKFrameInfo", "WKWebsiteDataRecord", "WKHTTPCookieStore", "WKContentRuleList", "WKContentRuleListStore", "WKUserContentController", "block2", "objc2-app-kit"] }
+objc2-web-kit = { version = "0.3", features = ["WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore", "WKPreferences", "WKContentWorld", "WKFrameInfo", "WKWebsiteDataRecord", "block2", "objc2-app-kit"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
@@ -54,4 +53,4 @@ webkit2gtk = { version = "2", features = ["v2_40"] }
 [target.'cfg(windows)'.dependencies]
 sysinfo = { version = "0.35", default-features = false, features = ["system"] }
 webview2-com = "0.38"
-windows = { version = "0.61", features = ["Win32_System_Com", "Win32_System_Console", "Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.61", features = ["Win32_System_Com", "Win32_System_Console", "Win32_Foundation"] }

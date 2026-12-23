@@ -167,7 +167,7 @@ pub fn off_main(app: &AppHandle, f: impl FnOnce(&AppHandle) + Send + 'static) {
     tauri::async_runtime::spawn_blocking(move || f(&handle));
 }
 
-/// Para o que cria a página de uma conta ou das lives a partir de um evento (menu, IPC). Windows: fora da main
+/// Para o que cria a página de uma conta a partir de um evento (menu, IPC). Windows: fora da main
 /// thread, como `off_main` (criar dentro do evento trava o WebView2). macOS: na main thread, depois do evento,
 /// como `later` (o WKWebView só nasce na main thread, e fora dela `webkit::prepare` derruba o app).
 pub fn create_pages(app: &AppHandle, f: impl FnOnce(&AppHandle) + Send + 'static) {

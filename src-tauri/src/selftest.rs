@@ -40,7 +40,6 @@ pub fn start(app: AppHandle, phase: String) {
             "menu" => return menu_over_webviews(&app).await,
             "shell" => shell(&app, &mut report).await,
             "auto" => automations(&app, &mut report).await,
-            "lives" => lives_phase(&app, &mut report).await,
             "hunt" => hunt_phase(&app, &mut report).await,
             "paths" => creation_paths(&app, &mut report).await,
             "huntlive" => hunt_live(&app, &mut report).await,
@@ -512,153 +511,6 @@ async fn automations(app: &AppHandle, report: &mut Report) {
     report.check(title.contains("12.345"), format!("janela da recompra abre com a config da conta ({title})"));
 }
 
-/// Lives de verdade (precisa de internet e de algum canal da lista no ar): a janela fora da tela, a
-/// página de entrar na Twitch sem login, o player da Kick tocando, fechar e abrir de novo.
-async fn lives_phase(app: &AppHandle, report: &mut Report) {
-    use crate::{config::Site, lives};
-    let id = app.state::<deck::Deck>().accounts()[0].id;
-    crate::webkit::compile_block_list(app).await;
-    on_main(app, |app| lives::start(app)).await;
-    let mut kick = None;
-    for _ in 0..40 {
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        let slots = lives::snapshot(app, id);
-        kick = slots.iter().find(|s| s.0 == Some(Site::Kick) && s.1.is_some()).and_then(|s| s.1.clone());
-        let login = slots.iter().any(|s| s.0.is_none() && s.2.as_deref() == Some("https://www.twitch.tv/login"));
-        if kick.is_some() && login {
-            break;
-        }
-    }
-    let slots = lives::snapshot(app, id);
-    println!("[selftest] vagas: {slots:?}");
-    report.check(kick.is_some(), format!("a Kick abriu a primeira live no ar ({kick:?})"));
-    let offline = ["yetz", "surskity"].iter().filter(|c| slots.iter().any(|s| s.1.as_deref() == Some(**c))).count();
-    report.check(offline == 0, format!("nenhuma live offline da Kick aberta ({offline})"));
-    report.check(
-        slots.iter().any(|s| s.0.is_none() && s.2.as_deref() == Some("https://www.twitch.tv/login")),
-        "sem login da Twitch: a página de entrar abre e os players da Twitch esperam",
-    );
-    report.check(
-        slots.iter().filter(|s| s.0 == Some(Site::Twitch)).all(|s| s.1.is_none()),
-        "nenhum player da Twitch sem login",
-    );
-    let parked = app.get_window(&format!("lives-{}", id.simple())).and_then(|w| {
-        let scale = w.scale_factor().ok()?;
-        let x = w.outer_position().ok()?.to_logical::<f64>(scale).x;
-        let right = app.available_monitors().ok()?.iter().map(|m| (m.position().x as f64 + m.size().width as f64) / m.scale_factor()).fold(0.0, f64::max);
-        Some(x >= right)
-    });
-    report.check(parked == Some(true), format!("a janela das lives fica fora da tela ({parked:?})"));
-
-    tokio::time::sleep(Duration::from_secs(70)).await;
-    let playing = lives::snapshot(app, id).iter().find(|s| s.0 == Some(Site::Kick) && s.1.is_some()).and_then(|s| s.3);
-    report.check(playing == Some(true), format!("o vigia vê o player da Kick tocando fora da tela ({playing:?})"));
-    if let Some((label, channel)) = lives::live_pages(app, id, Site::Kick).into_iter().next() {
-        let answer = crate::points::probe_kick(app, &label, &channel, "token-de-teste").await;
-        report.check(
-            answer.as_ref().and_then(|a| a["error"].as_str()).is_some_and(|e| e.starts_with("saldo: erro")),
-            format!("o script dos pontos da Kick roda no player e responde ({answer:?})"),
-        );
-    }
-    if let Some((label, _)) = lives::live_pages(app, id, Site::Kick).into_iter().next() {
-        if let Some(webview) = app.get_webview(&label) {
-            let ad = webkit::call_async(&webview, "try { await fetch('https://pagead2.googlesyndication.com/deck-teste', { mode: 'no-cors' }); return 'passou'; } catch (e) { return 'bloqueado'; }", Duration::from_secs(15)).await;
-            report.check(ad.as_deref() == Ok("\"bloqueado\""), format!("anúncios bloqueados nas lives ({ad:?})"));
-        }
-    }
-    {
-        use crate::config::SlotChoice;
-        let offline = ["yetz", "surskity"]
-            .into_iter()
-            .find(|c| crate::lives::live_status(app, Site::Kick, c) == Some(false))
-            .map(String::from);
-        if let (Some(offline), Some(playing)) = (offline, kick.clone()) {
-            let chosen = offline.clone();
-            on_main(app, move |app| crate::lives::choose_slot(app, id, Site::Kick, 0, SlotChoice::Channel(chosen))).await;
-            tokio::time::sleep(Duration::from_secs(2)).await;
-            let slots = crate::lives::slot_views(app, id, Site::Kick);
-            let first = slots.first().cloned();
-            report.check(
-                first.as_ref().is_some_and(|s| s.channel.as_deref() == Some(playing.as_str()) && s.why == Some(crate::live_check::Why::StandIn(offline.clone()))),
-                format!("vaga escolhida fora do ar: {playing} toca no lugar de {offline} ({first:?})"),
-            );
-            on_main(app, move |app| crate::lives::choose_slot(app, id, Site::Kick, 0, SlotChoice::Auto)).await;
-            tokio::time::sleep(Duration::from_secs(1)).await;
-            let back = crate::lives::slot_views(app, id, Site::Kick).first().and_then(|s| s.channel.clone());
-            report.check(back.as_deref() == Some(playing.as_str()), format!("vaga de volta no Automático ({back:?})"));
-        }
-    }
-    on_main(app, move |app| crate::central::open(app, Some(id))).await;
-    tokio::time::sleep(Duration::from_secs(6)).await;
-    let central = serde_json::to_value(crate::central::view(app)).unwrap_or_default();
-    let kick_rows = central["account"]["sites"][1]["rows"].as_array().cloned().unwrap_or_default();
-    report.check(
-        kick_rows.len() == 3 && kick_rows.iter().any(|r| r["state"] == "playing"),
-        format!("a central lista todos os canais da Kick com o estado ({})", kick_rows.iter().map(|r| format!("{}={}", r["channel"], r["state"])).collect::<Vec<_>>().join(", ")),
-    );
-    if let Some(window) = app.get_webview_window("central") {
-        let _ = webkit::call_async(window.as_ref(), "const b = document.getElementById('focus-only'); if (b.getAttribute('aria-checked') !== 'true') b.click(); return true", Duration::from_secs(5)).await;
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        let rows = webkit::call_async(window.as_ref(), "return [document.querySelectorAll('.table .row:not(.head)').length, document.querySelectorAll('.hidden-note').length]", Duration::from_secs(5)).await;
-        let total = central["account"]["sites"].as_array().map(|s| s.iter().map(|x| x["rows"].as_array().map_or(0, |r| r.len())).sum::<usize>()).unwrap_or(0);
-        let shown = rows.as_deref().ok().and_then(|r| serde_json::from_str::<[usize; 2]>(r).ok());
-        report.check(shown.is_some_and(|[n, notes]| n < total && notes > 0), format!("ocultar offline e sem bônus esconde linhas ({shown:?} de {total})"));
-    }
-    let central_number = on_main(app, |app| {
-        let window = app.get_webview_window("central")?;
-        let pointer = window.ns_window().ok()?;
-        Some(unsafe { (*(pointer as *const objc2_app_kit::NSWindow)).windowNumber() })
-    })
-    .await;
-    if let Some(number) = central_number {
-        let shot = deck::data_dir(app).join("central.png");
-        let _ = std::process::Command::new("screencapture").args(["-x", "-o", "-l", &number.to_string()]).arg(&shot).status();
-    }
-    act(app, "lives:show".into()).await;
-    tokio::time::sleep(Duration::from_secs(3)).await;
-    let number = on_main(app, move |app| {
-        let window = app.get_window(&format!("lives-{}", id.simple()))?;
-        let pointer = window.ns_window().ok()?;
-        Some(unsafe { (*(pointer as *const objc2_app_kit::NSWindow)).windowNumber() })
-    })
-    .await;
-    if let Some(number) = number {
-        let shot = deck::data_dir(app).join("lives.png");
-        let _ = std::process::Command::new("screencapture").args(["-x", "-o", "-l", &number.to_string()]).arg(&shot).status();
-    }
-    act(app, format!("lives:points:{id}")).await;
-    tokio::time::sleep(Duration::from_secs(12)).await;
-    let chats = lives::chat_labels(app, id);
-    let open = lives::snapshot(app, id).iter().filter(|s| s.0.is_some() && s.1.is_some()).count();
-    report.check(!chats.is_empty() && chats.len() == open, format!("modo Pontos abre a página de cada live ({} de {open})", chats.len()));
-    if let Some(webview) = chats.first().and_then(|l| app.get_webview(l)) {
-        let cut = webkit::call_async(&webview, "const c = document.querySelector('#chatroom-messages'); return c ? getComputedStyle(c).visibility : 'sem chat';", Duration::from_secs(10)).await;
-        report.check(cut.as_deref() == Ok("\"hidden\""), format!("as mensagens do chat da Kick ficam escondidas ({cut:?})"));
-    }
-    if let Some(number) = number {
-        let shot = deck::data_dir(app).join("pontos.png");
-        let _ = std::process::Command::new("screencapture").args(["-x", "-o", "-l", &number.to_string()]).arg(&shot).status();
-    }
-    on_main(app, move |app| lives::park(app, id)).await;
-    report.check(lives::chat_labels(app, id).is_empty(), "esconder a janela fecha as páginas dos pontos");
-
-    if let Some(channel) = kick.clone() {
-        let close = format!("lives:close:{id}:kick:{channel}");
-        act(app, close).await;
-        let closed = lives::snapshot(app, id).iter().all(|s| s.1.as_deref() != Some(channel.as_str()));
-        let saved = app.state::<deck::Deck>().accounts()[0].lives.kick.closed.contains(&channel);
-        report.check(closed && saved, format!("fechar a live de {channel} na conta"));
-        act(app, format!("lives:reopen:{id}:kick:*")).await;
-        tokio::time::sleep(Duration::from_secs(10)).await;
-        let back = lives::snapshot(app, id).iter().any(|s| s.1.as_deref() == Some(channel.as_str()));
-        report.check(back, format!("abrir todas de novo traz {channel} de volta"));
-    }
-
-    act(app, format!("lives:toggle:{id}")).await;
-    let gone = !lives::has_window(app, id) && app.get_window(&format!("lives-{}", id.simple())).is_none();
-    report.check(gone, "desligar as lives na conta fecha a janela e os players");
-}
-
 /// A /hunt: baixa da loja, as contas reabrem com ela, e ela sobe na página do jogo.
 async fn hunt_phase(app: &AppHandle, report: &mut Report) {
     let handle = app.clone();
@@ -691,7 +543,7 @@ async fn hunt_phase(app: &AppHandle, report: &mut Report) {
     report.check(off.as_ref().is_ok_and(|v| v == false), format!("desligada, a extensão some ({off:?})"));
 }
 
-/// Os caminhos que criam páginas a partir de um evento (menu, botão da central), como a pessoa clica:
+/// Os caminhos que criam páginas a partir de um evento (menu), como a pessoa clica:
 /// no macOS eles têm de nascer na main thread (`deck::create_pages`), senão o app cai.
 async fn creation_paths(app: &AppHandle, report: &mut Report) {
     let before = app.state::<deck::Deck>().accounts().len();
@@ -708,22 +560,6 @@ async fn creation_paths(app: &AppHandle, report: &mut Report) {
     on_main(app, move |app| crate::menus::dispatch(app, &format!("acc:power:{id}"))).await;
     tokio::time::sleep(Duration::from_secs(3)).await;
     report.check(app.state::<deck::Deck>().read(|c| c.accounts.iter().any(|a| a.id == id && !a.off)), "menu liga a conta de novo");
-
-    on_main(app, move |app| crate::menus::dispatch(app, &format!("acc:power:{id}"))).await;
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    crate::central::central_action(app.clone(), "turn-on".into(), Some(id), None);
-    tokio::time::sleep(Duration::from_secs(3)).await;
-    report.check(app.state::<deck::Deck>().read(|c| c.accounts.iter().any(|a| a.id == id && !a.off)), "\"Ligar\" da central liga a conta");
-
-    on_main(app, move |app| crate::menus::dispatch(app, &format!("lives:toggle:{id}"))).await;
-    tokio::time::sleep(Duration::from_secs(5)).await;
-    report.check(crate::lives::has_window(app, id), "menu liga as lives da conta (a janela delas existe)");
-    crate::central::central_action(app.clone(), "toggle-lives".into(), Some(id), None);
-    tokio::time::sleep(Duration::from_secs(3)).await;
-    report.check(!crate::lives::has_window(app, id), "a central desliga as lives da conta");
-    crate::central::central_action(app.clone(), "toggle-lives".into(), Some(id), None);
-    tokio::time::sleep(Duration::from_secs(5)).await;
-    report.check(crate::lives::has_window(app, id), "a central liga as lives da conta");
     report.check(true, "o app seguiu de pé em todos os caminhos");
 }
 

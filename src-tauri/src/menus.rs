@@ -2,8 +2,7 @@
 //! cima das webviews das contas, então nada disso pode ser dropdown da página.
 
 use crate::{
-    accounts, automation, lives,
-    config::Site,
+    accounts, automation,
     config::{LayoutMode, MAX_ACCOUNTS, ZOOM_LEVELS},
     deck::{self, Deck},
 };
@@ -140,7 +139,7 @@ pub fn sync_app_menu(app: &AppHandle) {
         }
         *last = Some(signature);
     }
-    // No Windows a barra de menus é de cada janela: só a do deck tem (as de lives e a central, não).
+    // No Windows a barra de menus é de cada janela: só a do deck tem (os painéis, não).
     #[cfg(target_os = "macos")]
     let applied = app_menu(app).and_then(|menu| app.set_menu(menu));
     #[cfg(not(target_os = "macos"))]
@@ -237,8 +236,6 @@ pub fn account_menu(app: AppHandle, window: Window, id: Uuid) -> Result<(), Stri
         .state::<Deck>()
         .read(|c| c.layout == LayoutMode::Focus && c.focused == Some(id));
     let entry = |action: &str, text: &str, enabled: bool| item(&app, format!("acc:{action}:{id}"), text, enabled, None);
-    #[cfg(not(target_os = "linux"))]
-    let lives_on = app.state::<Deck>().read(|c| c.lives_accounts().contains(&id));
     let swap_submenu = || -> tauri::Result<Submenu<Wry>> {
         let submenu = Submenu::new(&app, "Trocar de lugar com", accounts.len() > 1)?;
         for (position, other) in accounts.iter().enumerate().filter(|(_, a)| a.id != id) {
@@ -279,10 +276,6 @@ pub fn account_menu(app: AppHandle, window: Window, id: Uuid) -> Result<(), Stri
                     account.auto_prey.on,
                     None::<&str>,
                 )?,
-                #[cfg(not(target_os = "linux"))]
-                &CheckMenuItem::with_id(&app, format!("lives:toggle:{id}"), "Lives da Twitch/Kick nesta conta", true, lives_on, None::<&str>)?,
-                #[cfg(not(target_os = "linux"))]
-                &entry("lives", "Lives desta conta…", lives_on)?,
                 &entry("power", if account.off { "Ligar esta conta" } else { "Desligar esta conta (fica no deck, sem rodar nada)" }, true)?,
                 &PredefinedMenuItem::separator(&app)?,
                 &swap_submenu()?,
@@ -324,7 +317,7 @@ pub fn dispatch(app: &AppHandle, action: &str) {
                 "power" => {
                     let off = deck.read(|c| c.accounts.iter().find(|a| a.id == id).map(|a| a.off));
                     if let Some(off) = off {
-                        // Ligar cria a webview da conta (e as lives): ver `deck::create_pages`.
+                        // Ligar cria a webview da conta: ver `deck::create_pages`.
                         deck::create_pages(app, move |app| accounts::set_off(app, id, !off));
                     }
                 }
@@ -342,14 +335,10 @@ pub fn dispatch(app: &AppHandle, action: &str) {
                 "autohuntpanel" => automation::open_auto_hunt(app, id),
                 "autoprey" => crate::autoprey::toggle(app, id),
                 "autopreypanel" => crate::autoprey::open(app, id),
-                #[cfg(not(target_os = "linux"))]
-                "lives" => crate::central::open(app, Some(id)),
                 "remove" => accounts::confirm_remove(app, id),
                 _ => {}
             }
         }
-        #[cfg(not(target_os = "linux"))]
-        (Some("lives"), Some(verb)) => lives_action(app, verb, rest.unwrap_or_default()),
         // Adicionar e restaurar criam webview e janela: ver `deck::create_pages`.
         (Some("deck"), Some("add")) => {
             deck::create_pages(app, |app| {
@@ -390,8 +379,6 @@ pub fn dispatch(app: &AppHandle, action: &str) {
             deck::refresh(app);
         }
         (Some("deck"), Some("fullscreen")) => toggle_fullscreen(app),
-        #[cfg(not(target_os = "linux"))]
-        (Some("deck"), Some("lives")) => crate::central::open(app, None),
         (Some("deck"), Some("focus")) => {
             let index = rest.and_then(|r| r.parse::<usize>().ok()).and_then(|n| n.checked_sub(1));
             let id = index.and_then(|i| deck.read(|c| c.accounts.get(i).map(|a| a.id)));
@@ -405,27 +392,6 @@ pub fn dispatch(app: &AppHandle, action: &str) {
         (Some("deck"), Some("sniper")) => crate::sniper::open(app),
         (Some("deck"), Some("motion")) => automation::set_reduce_motion(app, !deck.read(|c| c.reduce_motion)),
         (Some("deck"), Some("echo")) => automation::set_echo(app, !app.state::<automation::Automation>().echo()),
-        _ => {}
-    }
-}
-
-fn lives_action(app: &AppHandle, verb: &str, rest: &str) {
-    let mut parts = rest.splitn(3, ':');
-    let id = parts.next().and_then(|s| Uuid::parse_str(s).ok());
-    let site = match parts.next() {
-        Some("twitch") => Some(Site::Twitch),
-        Some("kick") => Some(Site::Kick),
-        _ => None,
-    };
-    let channel = parts.next().filter(|c| *c != "*").map(String::from);
-    match (verb, id, site) {
-        ("toggle", Some(id), _) => deck::create_pages(app, move |app| lives::toggle_account(app, id)),
-        ("close", Some(id), Some(site)) => lives::close_live(app, id, site, channel),
-        ("reopen", Some(id), Some(site)) => lives::reopen_live(app, id, site, channel),
-        ("show", _, _) => lives::reveal_all(app),
-        ("points", Some(id), _) => lives::set_points(app, id, true),
-        ("config", _, _) => crate::lives_config::open(app),
-        ("log", _, _) => crate::points::open_log_window(app),
         _ => {}
     }
 }

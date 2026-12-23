@@ -4,25 +4,14 @@ compile_error!("O PokeIdle Deck roda no macOS, Windows e Linux.");
 mod accounts;
 mod automation;
 mod autoprey;
-mod central;
 mod config;
 mod deck;
-#[cfg(target_os = "macos")]
-mod kick;
-#[cfg(not(target_os = "macos"))]
-#[path = "kick_stub.rs"]
-mod kick;
 mod layout;
-mod live_check;
-mod lives;
-mod lives_config;
 #[cfg(not(target_os = "linux"))]
 mod memory;
 mod hunt;
 mod sniper;
-mod official;
 mod page;
-mod points;
 mod menus;
 mod prompt;
 #[cfg(target_os = "macos")]
@@ -64,10 +53,6 @@ pub fn run() {
         .manage(prompt::PromptState::default())
         .manage(automation::Automation::default())
         .manage(autoprey::AutoPrey::default())
-        .manage(lives::Lives::default())
-        .manage(points::Points::default())
-        .manage(central::Central::default())
-        .manage(official::Official::default())
         .manage(hunt::Hunt::default())
         .manage(sniper::Sniper::default())
         .invoke_handler(tauri::generate_handler![
@@ -78,21 +63,6 @@ pub fn run() {
             menus::account_menu,
             menus::page_key,
             menus::ultra_menu,
-            lives::lives_ui_state,
-            lives::lives_ui_select,
-            lives::lives_ui_park,
-            lives::lives_ui_points,
-            lives::lives_ui_full_page,
-            lives_config::lives_config_get,
-            lives_config::lives_config_set,
-            points::registro_get,
-            central::central_state,
-            central::central_select,
-            central::central_choose,
-            central::central_redeem,
-            central::central_channel,
-            central::central_action,
-            points::registro_open_file,
             automation::account_click,
             hunt::hunt_wishlist,
             automation::restock_get,
@@ -111,7 +81,6 @@ pub fn run() {
             prompt::prompt_info,
             prompt::prompt_fit,
             prompt::prompt_submit,
-            kick::kick_status,
         ])
         .on_menu_event(menus::on_menu_event)
         .setup(|app| {
@@ -124,21 +93,8 @@ pub fn run() {
             automation::start_auto_hunt_timer(handle);
             #[cfg(not(target_os = "linux"))]
             memory::start(handle);
-            #[cfg(not(target_os = "linux"))]
-            if std::env::var_os("DECK_SELFTEST").is_none() {
-                let handle = handle.clone();
-                tauri::async_runtime::spawn(async move {
-                    webkit::compile_block_list(&handle).await;
-                    let app = handle.clone();
-                    let _ = handle.run_on_main_thread(move || {
-                        lives::start(&app);
-                        points::start(&app);
-                    });
-                });
-            }
-            match std::env::var("DECK_SELFTEST") {
-                Ok(phase) => selftest::start(handle.clone(), phase),
-                Err(_) => kick::setup(handle)?,
+            if let Ok(phase) = std::env::var("DECK_SELFTEST") {
+                selftest::start(handle.clone(), phase);
             }
             Ok(())
         })

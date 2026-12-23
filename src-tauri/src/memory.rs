@@ -1,4 +1,4 @@
-//! A RAM do deck separada em jogo · lives · navegador, como na barra de baixo do original. É a
+//! A RAM do deck separada em jogo · navegador, como na barra de baixo do original. É a
 //! "memória" do Monitor de Atividade (phys_footprint) de cada processo do WebKit que o deck abriu.
 
 use crate::accounts;
@@ -12,7 +12,6 @@ const EVERY: Duration = Duration::from_secs(3);
 #[serde(rename_all = "camelCase")]
 pub struct Memory {
     pub game: u64,
-    pub lives: u64,
     pub other: u64,
 }
 
@@ -30,34 +29,28 @@ pub fn start(app: &AppHandle) {
 #[cfg(target_os = "macos")]
 async fn measure(app: &AppHandle) -> Memory {
     let mut game = HashSet::new();
-    let mut lives = HashSet::new();
     for webview in app.webviews().into_values() {
-        let Some(pid) = crate::webkit::web_process(&webview).await.map(|p| p as i32) else { continue };
-        if accounts::id_from_label(webview.label()).is_some() {
-            game.insert(pid);
-        } else if webview.label().starts_with("kick-") || webview.label().starts_with("live-") {
-            lives.insert(pid);
+        if accounts::id_from_label(webview.label()).is_none() {
+            continue;
+        }
+        if let Some(pid) = crate::webkit::web_process(&webview).await {
+            game.insert(pid as i32);
         }
     }
-    let lives: HashSet<i32> = lives.difference(&game).copied().collect();
     let me = std::process::id() as i32;
-    let other: HashSet<i32> = webkit_processes_of(me)
-        .into_iter()
-        .chain([me])
-        .filter(|pid| !game.contains(pid) && !lives.contains(pid))
-        .collect();
+    let other: HashSet<i32> = webkit_processes_of(me).into_iter().chain([me]).filter(|pid| !game.contains(pid)).collect();
     let sum = |pids: &HashSet<i32>| pids.iter().map(|&pid| footprint(pid)).sum();
-    Memory { game: sum(&game), lives: sum(&lives), other: sum(&other) }
+    Memory { game: sum(&game), other: sum(&other) }
 }
 
-/// No WebView2 o jogo e as lives de uma conta dividem o navegador da pasta dela: tudo entra no jogo.
-/// O resto (a interface do deck e o próprio deck) é o navegador.
+/// No WebView2 cada conta tem o navegador da pasta dela: tudo dele entra no jogo. O resto (a interface do
+/// deck e o próprio deck) é o navegador.
 #[cfg(windows)]
 async fn measure(app: &AppHandle) -> Memory {
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
     let mut accounts = HashSet::new();
     for webview in app.webviews().into_values() {
-        if accounts::id_from_label(webview.label()).is_none() && !webview.label().starts_with("live-") {
+        if accounts::id_from_label(webview.label()).is_none() {
             continue;
         }
         if let Some(pid) = crate::webkit::web_process(&webview).await {

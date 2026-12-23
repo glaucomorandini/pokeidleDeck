@@ -4,7 +4,7 @@
 
 # PokeIdle Deck
 
-**Até 4 contas do [PokeIdle](https://pokeidle.io) numa janela só, com recompra e lives no automático.**
+**Até 4 contas do [PokeIdle](https://pokeidle.io) numa janela só, com recompra, hunt e prey no automático.**
 
 Disponível para macOS, Windows e Arch Linux.
 
@@ -20,8 +20,7 @@ Disponível para macOS, Windows e Arch Linux.
 ---
 
 Um app multiplataforma que joga o [PokeIdle](https://pokeidle.io) em até 4 contas ao mesmo tempo,
-numa janela só, e cuida sozinho do que é repetitivo: comprar itens, e assistir às lives da Twitch e da Kick para
-ganhar o bônus do jogo.
+numa janela só, e cuida sozinho do que é repetitivo: comprar itens, escolher onde caçar e fazer o Prey do dia.
 
 No macOS e no Windows, cada um usa o navegador embutido do próprio sistema (WebKit no
 macOS, WebView2/Edge no Windows). Nasceu como a versão para Mac do
@@ -36,7 +35,7 @@ macOS, WebView2/Edge no Windows). Nasceu como a versão para Mac do
   alternar entre elas por abas.
 - Adicionar, renomear, reordenar (arrastando o cabeçalho de uma conta sobre o de outra), silenciar e desligar
   contas. Uma conta removida pode ser restaurada.
-- No cabeçalho de cada conta: o ouro, o tempo jogando, o estado da recompra e o das lives.
+- No cabeçalho de cada conta: o ouro, o tempo jogando e o estado da recompra, do auto hunt e do auto prey.
 
 ### Automações
 
@@ -131,18 +130,6 @@ teto em ouro e/ou em gemas, uma quantidade (ou sem limite) e a conta que compra.
 - Na conta que consulta, a tela do Mercado do jogo, se aberta, pode piscar com os resultados das consultas: deixe
   como consultora uma conta em que você não navega pelo Mercado.
 
-### Lives da Twitch e da Kick
-
-O jogo dá bônus de XP, captura e shiny em troca dos pontos dos canais dos streamers oficiais. O deck:
-
-- Pega a lista de streamers oficiais do próprio jogo e sabe quem está no ar.
-- Deixa as lives tocando escondidas e mudas em cada conta, 2 por site, que é onde os pontos sobem.
-- Escolhe as lives sozinho, ou toca a que você fixar numa vaga. Se ela sair do ar, outra cobre até ela voltar.
-- Mostra numa **Central das lives** o saldo de pontos em todos os canais e quais já dão para resgatar.
-- Resgata em um clique o bônus que você escolher, no pacote que quiser (1h, 3h, 5h ou 10h), ou resgata
-  sozinho. Também pega o baú de pontos da Twitch.
-- Bloqueia os anúncios das lives.
-
 ## Instalar no Arch Linux
 
 No Arch x86_64 com `base-devel` instalado, abra um terminal na raiz deste checkout e rode:
@@ -156,8 +143,8 @@ Abra **PokeIdle Deck** pelo lançador de aplicativos. Entre na primeira conta,
 clique em **Nova conta** mais três vezes e faça um login diferente em cada painel.
 Escolha **Grade** para ver as quatro juntas. Cada conta tem um perfil persistente,
 inclusive ao renomear ou trocar os painéis de lugar. A edição Linux usa WebKitGTK
-e inclui os controles de jogo, Eco e recompra. Lives e o medidor de RAM estão
-disponíveis nas edições macOS e Windows.
+e inclui os controles de jogo, Eco e recompra. O medidor de RAM está
+disponível nas edições macOS e Windows.
 
 ## Instalar no macOS
 
@@ -239,9 +226,6 @@ As contas, os logins e as configurações ficam: eles moram em
 
 1. Na primeira conta, entre no PokeIdle normalmente.
 2. Para mais contas, clique em **Nova conta** na barra de cima.
-3. Para as lives, abra a pílula **Lives** na barra de cima e entre na Twitch e na Kick em cada conta, pelos
-   avisos "Entrar na Twitch" e "Entrar na Kick". No Windows o login da Twitch abre numa janela à parte, que fecha
-   sozinha quando você entra. Vincule também a Twitch e a Kick dentro do jogo, senão os pontos não viram bônus.
 
 ## Para desenvolvedores
 

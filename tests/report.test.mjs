@@ -24,7 +24,7 @@ test("Só manda quando o relatório muda, com um aviso a cada 15 s", async () =>
       tickFn = f;
     },
     __TAURI_INTERNALS__: { invoke: async (cmd, args) => sent.push({ cmd, report: args.report }) },
-    __deckRecompra: { report: () => ({ connected: true, gold, nick: "teste", log: [] }), official: () => null },
+    __deckRecompra: { report: () => ({ connected: true, gold, nick: "teste", log: [] }) },
   };
   page.window = page;
   page.top = page;

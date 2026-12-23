@@ -72,20 +72,7 @@ type Report = {
   autoHunt?: AutoHunt | null;
   autoPrey?: AutoPrey | null;
 };
-type Memory = { game: number; lives: number; other: number };
-type LivesStatus = {
-  on: boolean;
-  playing: number;
-  open: number;
-  redeemable: number;
-  text: string;
-  accounts: { id: string; playing: number; redeemable: number; warn: boolean }[];
-};
-type KickSnapshot = {
-  channel: string;
-  elapsedSecs: number;
-  players: { key: string; playing: boolean | null; checks: number; stoppedChecks: number; detail: string }[];
-};
+type Memory = { game: number; other: number };
 
 const ZOOM_MIN = 0.5;
 const ZOOM_MAX = 1.5;
@@ -98,7 +85,6 @@ const reports = new Map<string, Report>();
 const notes = new Map<string, { text: string; until: number }>();
 const compact = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 });
 let view: DeckView | null = null;
-let livesStatus: LivesStatus | null = null;
 let dragging: { id: string; x: number; y: number; active: boolean } | null = null;
 
 const action = (name: string) => invoke("deck_action", { action: name });
@@ -307,14 +293,6 @@ function renderHeader(v: DeckView, pane: Pane, r: Rect): HTMLElement {
     const chips = el("div", { className: "chips" });
     if (!narrow && coins) chips.append(el("span", { className: "chip gold", title: "Ouro da conta" }, iconNode(icons.coins), coins));
     if (!narrow && pane.startedAt) chips.append(el("span", { className: "chip muted", title: "Rodando há" }, iconNode(icons.clock), uptime(pane.startedAt)));
-    const lives = livesStatus?.accounts.find((a) => a.id === pane.id);
-    if (lives) {
-      const extra = lives.redeemable > 0 ? ` · ${lives.redeemable} ${lives.redeemable === 1 ? "resgate" : "resgates"}` : lives.warn ? " · entrar" : "";
-      const title = `Lives: ${lives.playing} tocando${lives.redeemable > 0 ? `; ${lives.redeemable} canais prontos para resgatar` : ""}${lives.warn ? "; falta entrar na Twitch ou na Kick" : ""}. Clique para abrir a central das lives.`;
-      const chip = actionButton(icons.tv, title, () => action(`acc:lives:${pane.id}`), `chip ${lives.redeemable > 0 ? "accent" : lives.warn ? "waiting" : ""} ${narrow ? "icon-only" : ""}`);
-      if (!narrow) chip.append(`Lives ▶${lives.playing}${extra}`);
-      chips.append(chip);
-    }
     const hunt = autoHuntState(pane);
     const target = actionButton(icons.target, hunt.title, () => action(`acc:autohuntpanel:${pane.id}`), `chip ${hunt.className} ${narrow ? "icon-only" : ""}`);
     if (!narrow) target.append(hunt.label);
@@ -434,7 +412,7 @@ const gb = (bytes: number) => (bytes / 1024 ** 3).toLocaleString("pt-BR", { mini
 
 function renderMemory(m: Memory) {
   const memory = $("#memory");
-  memory.replaceChildren("RAM ", el("strong", { textContent: `${gb(m.game + m.lives + m.other)} GB` }), ` jogo ${gb(m.game)} · lives ${gb(m.lives)} · navegador ${gb(m.other)}`);
+  memory.replaceChildren("RAM ", el("strong", { textContent: `${gb(m.game + m.other)} GB` }), ` jogo ${gb(m.game)} · navegador ${gb(m.other)}`);
 }
 
 // Arrastar um cabeçalho (ou uma aba) até o de outra conta troca as duas de lugar. Só dá para soltar em
@@ -506,12 +484,6 @@ function render() {
   renderBottom(view);
 }
 
-function renderKick(snapshot: KickSnapshot | null) {
-  if (!snapshot) return;
-  const players = snapshot.players.map((p) => `${p.playing === true ? "▶" : p.playing === false ? "⏸" : "…"} ${p.key}`).join("  ");
-  $("#kick").textContent = `· Kick ${snapshot.channel} (${Math.floor(snapshot.elapsedSecs / 60)} min): ${players}`;
-}
-
 const layoutIcons: Record<string, string> = { grid: icons.grid, columns: icons.columns, focus: icons.single };
 for (const button of document.querySelectorAll<HTMLButtonElement>(".layouts button")) {
   button.append(iconNode(layoutIcons[button.dataset.layout!]));
@@ -521,7 +493,6 @@ $("#add").prepend(iconNode(icons.plus));
 $("#add").addEventListener("click", () => action("deck:add"));
 $("#ultra-menu").append(iconNode(icons.chevron));
 $("#deck-more").append(iconNode(icons.more));
-$("#lives").addEventListener("click", () => action("deck:lives"));
 $("#echo").addEventListener("click", () => action("deck:echo"));
 $("#sniper").addEventListener("click", () => action("deck:sniper"));
 $("#ultra").addEventListener("click", () => action("deck:ultra"));
@@ -552,25 +523,6 @@ listen<{ id: string; report: Report }>("report", (e) => {
   if (before !== JSON.stringify(e.payload.report)) renderSoon();
 });
 listen<Memory>("memory", (e) => renderMemory(e.payload));
-listen<LivesStatus>("lives", (e) => {
-  const s = e.payload;
-  const changed = JSON.stringify(livesStatus?.accounts) !== JSON.stringify(s.accounts);
-  livesStatus = s;
-  const pill = $("#lives");
-  pill.classList.toggle("on", s.on);
-  const label = s.on ? `Lives ${s.playing}/${s.open}` : "Lives";
-  const badge = s.redeemable > 0 ? el("span", { className: "pill-badge", textContent: `${s.redeemable} para resgatar` }) : "";
-  pill.replaceChildren(el("span", { className: "state" }), label, badge);
-  pill.title = s.on
-    ? `${s.playing} de ${s.open} lives tocando${s.redeemable ? `; ${s.redeemable} canais com pontos para resgatar` : ""}. Clique para abrir a central das lives.`
-    : "Lives da Twitch e da Kick: clique para abrir a central e ligar numa conta";
-  const status = $("#lives-status");
-  status.textContent = s.text;
-  status.title = s.text;
-  if (changed) render();
-});
-$("#lives-status").addEventListener("click", () => action("deck:lives"));
-listen<KickSnapshot>("kick", (e) => renderKick(e.payload));
 listen<{ id: string; text: string }>("note", (e) => {
   notes.set(e.payload.id, { text: e.payload.text, until: Date.now() + NOTE_MS });
   render();
@@ -581,5 +533,4 @@ invoke<DeckView | null>("deck_state").then((v) => {
   if (v) view = v;
   render();
 });
-invoke<KickSnapshot | null>("kick_status").then(renderKick);
 setInterval(render, 30_000);

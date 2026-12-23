@@ -12,7 +12,6 @@
     "allow-ultra-menu",
     "allow-account-menu",
     "allow-page-key",
-    "allow-account-eval",
-    "allow-kick-status"
+    "allow-account-eval"
   ]
 }

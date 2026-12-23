@@ -9,10 +9,10 @@ use objc2::{
 };
 use objc2_foundation::{ns_string, NSArray, NSDate, NSError, NSString, NSUUID};
 use objc2_web_kit::{
-    WKAudiovisualMediaTypes, WKContentWorld, WKWebView, WKWebViewConfiguration, WKWebsiteDataRecord,
+    WKContentWorld, WKWebView, WKWebViewConfiguration, WKWebsiteDataRecord,
     WKWebsiteDataStore,
 };
-use crate::page::{Page, BLOCKED};
+use crate::page::Page;
 use std::{ptr::NonNull, sync::Mutex, time::Duration};
 use tauri::{AppHandle, Runtime, Webview, WebviewBuilder};
 use tokio::sync::oneshot;
@@ -42,11 +42,8 @@ fn ns_uuid(id: Uuid) -> Retained<NSUUID> {
 /// Só na main thread.
 pub fn prepare<R: Runtime>(_app: &AppHandle, builder: WebviewBuilder<R>, store: Option<Uuid>, page: Page) -> WebviewBuilder<R> {
     let mtm = MainThreadMarker::new().expect("webview criada fora da main thread");
-    let config = configuration(mtm, store, page.autoplay, page.keep_running_hidden);
-    if page.block_ads {
-        add_block_list(&config);
-    }
-    // O jogo e a Twitch/Kick só aceitam o WKWebView como Safari.
+    let config = configuration(mtm, store, page.keep_running_hidden);
+    // O jogo só aceita o WKWebView como Safari.
     builder.with_webview_configuration(config).user_agent(crate::accounts::USER_AGENT)
 }
 
@@ -59,15 +56,9 @@ pub fn attach(webview: &Webview, page: Page) {
     }
 }
 
-/// Configuração com o data store persistente da conta (ou um efêmero, sem `store`). Passar a
-/// configuração pronta é o único jeito de ligar o autoplay sem gesto; com ela o wry deixa de aplicar
-/// o `data_store_identifier` sozinho.
-pub fn configuration(
-    mtm: MainThreadMarker,
-    store: Option<Uuid>,
-    autoplay: bool,
-    keep_running_hidden: bool,
-) -> Retained<WKWebViewConfiguration> {
+/// Configuração com o data store persistente da conta (ou um efêmero, sem `store`). Com ela pronta o wry
+/// deixa de aplicar o `data_store_identifier` sozinho.
+fn configuration(mtm: MainThreadMarker, store: Option<Uuid>, keep_running_hidden: bool) -> Retained<WKWebViewConfiguration> {
     unsafe {
         let config = WKWebViewConfiguration::new(mtm);
         let data_store = match store {
@@ -75,9 +66,6 @@ pub fn configuration(
             None => WKWebsiteDataStore::nonPersistentDataStore(mtm),
         };
         config.setWebsiteDataStore(&data_store);
-        if autoplay {
-            config.setMediaTypesRequiringUserActionForPlayback(WKAudiovisualMediaTypes::None);
-        }
         if keep_running_hidden {
             keep_running_when_hidden(&config);
         }
@@ -86,8 +74,8 @@ pub fn configuration(
 }
 
 /// Página oculta (fora da tela ou coberta) tem o processo suprimido e os timers estrangulados pelo
-/// WebKit, o que mata o player da Kick em poucos minutos e deixaria as contas escondidas (modo
-/// ampliada) mais lentas. Preferências privadas do WKPreferences.
+/// WebKit, o que deixaria as contas escondidas (modo ampliada) mais lentas. Preferências privadas do
+/// WKPreferences.
 unsafe fn keep_running_when_hidden(config: &WKWebViewConfiguration) {
     let preferences = unsafe { config.preferences() };
     let object: &AnyObject = &preferences;
@@ -227,91 +215,6 @@ pub async fn remove_data_store(app: &AppHandle, id: Uuid) -> Result<(), String> 
     rx.await.map_err(|_| "o WebKit não respondeu".to_owned())?
 }
 
-/// Os cookies (nome, valor) do data store da conta cujo domínio termina em `domain`. Lê inclusive os
-/// HttpOnly, como o `session_token` da Kick e o `auth-token` da Twitch, que a página não enxerga.
-pub async fn cookies(app: &AppHandle, store: Uuid, domain: &str) -> Result<Vec<(String, String)>, String> {
-    let (reply, rx) = Reply::<Vec<(String, String)>>::new();
-    let domain = domain.trim_start_matches('.').to_owned();
-    app.run_on_main_thread(move || unsafe {
-        let mtm = MainThreadMarker::new_unchecked();
-        let jar = WKWebsiteDataStore::dataStoreForIdentifier(&ns_uuid(store), mtm).httpCookieStore();
-        let done = RcBlock::new(move |cookies: NonNull<NSArray<objc2_foundation::NSHTTPCookie>>| {
-            let found = cookies
-                .as_ref()
-                .iter()
-                .filter(|c| {
-                    let host = c.domain().to_string();
-                    let host = host.trim_start_matches('.');
-                    host == domain || host.ends_with(&format!(".{domain}"))
-                })
-                .map(|c| (c.name().to_string(), c.value().to_string()))
-                .collect();
-            reply.send(found);
-        });
-        jar.getAllCookies(&done);
-    })
-    .map_err(|e| e.to_string())?;
-    tokio::time::timeout(Duration::from_secs(10), rx)
-        .await
-        .map_err(|_| "o WebKit não respondeu".to_owned())?
-        .map_err(|_| "o WebKit não respondeu".to_owned())
-}
-
-thread_local! {
-    static BLOCK_LIST: std::cell::RefCell<Option<Retained<objc2_web_kit::WKContentRuleList>>> = const { std::cell::RefCell::new(None) };
-}
-
-fn block_rules() -> String {
-    let rules: Vec<serde_json::Value> = BLOCKED
-        .iter()
-        .map(|domain| {
-            serde_json::json!({
-                "trigger": { "url-filter": format!(r"^[a-z]+://([^/]+\.)?{}[:/]", domain.replace('.', r"\.")) },
-                "action": { "type": "block" },
-            })
-        })
-        .collect();
-    serde_json::Value::Array(rules).to_string()
-}
-
-/// Compila a lista de bloqueio; as webviews criadas depois disso a recebem em `add_block_list`.
-pub async fn compile_block_list(app: &AppHandle) {
-    let (reply, rx) = Reply::<()>::new();
-    let json = block_rules();
-    let started = app.run_on_main_thread(move || unsafe {
-        let mtm = MainThreadMarker::new_unchecked();
-        let Some(store) = objc2_web_kit::WKContentRuleListStore::defaultStore(mtm) else {
-            return reply.send(());
-        };
-        let done = RcBlock::new(move |list: *mut objc2_web_kit::WKContentRuleList, error: *mut NSError| {
-            match Retained::retain(list) {
-                Some(list) => BLOCK_LIST.with(|b| *b.borrow_mut() = Some(list)),
-                None => eprintln!(
-                    "[webkit] lista de bloqueio não compilou: {:?}",
-                    error.as_ref().map(|e| e.localizedDescription().to_string())
-                ),
-            }
-            reply.send(());
-        });
-        store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(
-            Some(ns_string!("deck-bloqueio")),
-            Some(&NSString::from_str(&json)),
-            Some(&done),
-        );
-    });
-    if started.is_ok() {
-        let _ = tokio::time::timeout(Duration::from_secs(10), rx).await;
-    }
-}
-
-fn add_block_list(config: &WKWebViewConfiguration) {
-    BLOCK_LIST.with(|b| {
-        if let Some(list) = b.borrow().as_ref() {
-            unsafe { config.userContentController().addContentRuleList(list) };
-        }
-    });
-}
-
 /// Muta o áudio da página inteira (API privada `_setPageMuted:`; não é App Store).
 pub fn set_page_muted(webview: &Webview, muted: bool) {
     let _ = webview.with_webview(move |platform| unsafe {
@@ -325,7 +228,7 @@ pub fn set_page_muted(webview: &Webview, muted: bool) {
 
 /// Sem detecção de oclusão, o WebKit continua tratando a página como visível mesmo com a janela fora
 /// da tela ou coberta (API privada `_setWindowOcclusionDetectionEnabled:`).
-pub fn disable_occlusion_detection(webview: &Webview) {
+fn disable_occlusion_detection(webview: &Webview) {
     let _ = webview.with_webview(move |platform| unsafe {
         let webview = &*(platform.inner() as *const AnyObject);
         let available = responds(webview, sel!(_setWindowOcclusionDetectionEnabled:));

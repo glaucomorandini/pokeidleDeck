@@ -146,8 +146,13 @@ pub fn installed_version(app: &AppHandle) -> Option<String> {
     app.state::<Hunt>().bundle.lock().unwrap().as_ref().map(|b| b.version.clone())
 }
 
+/// O cliente HTTP dos pedidos à loja e à lista, com o TLS do sistema.
 fn agent() -> ureq::Agent {
-    crate::live_check::agent()
+    let builder = ureq::AgentBuilder::new().timeout(Duration::from_secs(15)).user_agent(crate::accounts::USER_AGENT);
+    match native_tls::TlsConnector::new() {
+        Ok(tls) => builder.tls_connector(std::sync::Arc::new(tls)).build(),
+        Err(_) => builder.build(),
+    }
 }
 
 /// Baixa a versão publicada se for mais nova que a instalada. Devolve a versão em uso.

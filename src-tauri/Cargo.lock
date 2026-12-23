@@ -2600,7 +2600,6 @@ name = "pokeidle-deck"
 version = "0.1.0"
 dependencies = [
  "block2",
- "chrono",
  "gtk",
  "libc",
  "native-tls",
