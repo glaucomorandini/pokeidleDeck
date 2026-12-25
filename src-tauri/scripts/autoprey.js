@@ -39,6 +39,10 @@
     kanto: 'Kanto', johto: 'Johto', hoenn: 'Hoenn', sinnoh: 'Sinnoh', unova: 'Unova', kalos: 'Kalos', alola: 'Alola',
     galar: 'Galar', paldea: 'Paldea',
   };
+  // O nível em que o jogo abre cada região (o `nivel` de REGIOES_MAPA no app.js, o "Nv 10.000+" da janela das regiões).
+  const REGION_LEVELS = {
+    kanto: 1, johto: 200, hoenn: 500, sinnoh: 1000, unova: 5000, kalos: 10000, alola: 25000, galar: 40000, paldea: 75000,
+  };
   const BONUSES = ['dano', 'defesa', 'captura', 'spawn'];
   const BONUS_NAMES = { dano: 'Dano', defesa: 'Defensivo', captura: 'Capture Boost', spawn: 'Spawn' };
   const CATS = ['pokemon', 'bonus', 'estrelas'];
@@ -292,9 +296,11 @@
   }
 
   /**
-   * Os 36 pares de regiões, do melhor para o pior: a chance de a roletada grátis (lista, bônus e estrelas ao acaso) já
+   * Os pares de regiões, do melhor para o pior: a chance de a roletada grátis (lista, bônus e estrelas ao acaso) já
    * trazer uma opção que a /hunt aprova. As espécies de cada região são as das hunts dela no mapa do jogo; as que a
-   * conta ainda não abre contam só no tamanho da lista.
+   * conta ainda não abre contam só no tamanho da lista. Só entram as regiões que o nível da conta já abre: uma região
+   * fechada não traz nenhuma opção que passa, e a menor delas (Kalos) ganhava como enchimento só por diluir menos a
+   * lista. Abaixo do nível de duas regiões, ficam as duas primeiras.
    */
   function regionRanking(s, i) {
     const { key } = inputs(s, i);
@@ -337,10 +343,12 @@
       const m = minEst.get(id);
       return !!m && m[b] != null && e >= m[b];
     };
+    const reached = REGIONS.filter((r) => REGION_LEVELS[r] <= level);
+    const eligible = reached.length >= 2 ? reached : REGIONS.slice(0, 2);
     const out = [];
-    for (let a = 0; a < REGIONS.length; a++) {
-      for (let b = a + 1; b < REGIONS.length; b++) {
-        const ids = [...new Set([...pool.get(REGIONS[a]), ...pool.get(REGIONS[b])])];
+    for (let a = 0; a < eligible.length; a++) {
+      for (let b = a + 1; b < eligible.length; b++) {
+        const ids = [...new Set([...pool.get(eligible[a]), ...pool.get(eligible[b])])];
         if (!ids.length) continue;
         let chance = 0;
         for (const bonus of BONUSES) {
@@ -349,7 +357,7 @@
             chance += (1 / BONUSES.length) * (s.odds[e - 1] ?? 0) * hitChance(ids.length, G);
           }
         }
-        out.push({ regions: [REGIONS[a], REGIONS[b]], chance, good: ids.filter((id) => minEst.has(id)).length, pool: ids.length });
+        out.push({ regions: [eligible[a], eligible[b]], chance, good: ids.filter((id) => minEst.has(id)).length, pool: ids.length });
       }
     }
     out.sort((x, y) => (y.chance - x.chance) || (y.good - x.good) || (x.pool - y.pool));

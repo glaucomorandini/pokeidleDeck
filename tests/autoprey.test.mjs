@@ -199,6 +199,31 @@ test("Cartela vazia: escolhe as 2 regiões, faz a roletada grátis e escolhe a o
   assert.match(g.deck.summary().reason, /escolhida: Poke1 · Dano ★/);
 });
 
+test("Regiões: só as que o nível da conta abre, mesmo que uma fechada dilua menos a lista", async () => {
+  const species = {
+    1: { regiao: "sinnoh", nivel: 1000, minEst: { dano: 1 }, xp: 300 },
+    2: { regiao: "kanto" }, 3: { regiao: "kanto" }, 4: { regiao: "kanto" },
+    5: { regiao: "johto", nivel: 200 }, 6: { regiao: "johto", nivel: 200 },
+    7: { regiao: "hoenn", nivel: 500 }, 8: { regiao: "hoenn", nivel: 500 }, 9: { regiao: "hoenn", nivel: 500 },
+    10: { regiao: "kalos", nivel: 10000 },
+  };
+  const g = game({ species, level: 2300 });
+  g.deck.configure({ ...ON, regionMode: "auto" });
+  const d = await g.deck.evaluate();
+  assert.ok(d.ranking.length, "o ranking das regiões");
+  assert.ok(d.ranking.every((r) => !r.regions.includes("kalos")), "Kalos abre no nível 10.000");
+  assert.deepEqual([...d.ranking[0].regions], ["johto", "sinnoh"], "a região aberta que menos dilui");
+  assert.deepEqual({ ...d.next.msg, regioes: [...d.next.msg.regioes] }, { t: "prey.regioes", cartela: 0, regioes: ["johto", "sinnoh"] });
+});
+
+test("Regiões: abaixo do nível de duas regiões, ficam Kanto e Johto", async () => {
+  const species = { 1: { regiao: "kanto", minEst: { dano: 1 } }, 2: { regiao: "kalos", nivel: 10000 } };
+  const g = game({ species, level: 50 });
+  g.deck.configure({ ...ON, regionMode: "auto" });
+  const d = await g.deck.evaluate();
+  assert.deepEqual(Array.from(d.ranking, (r) => [...r.regions]), [["kanto", "johto"]]);
+});
+
 test("Ninguém passa: rola as estrelas quando o bônus de agora serve, e escolhe quando passa", async () => {
   const g = game({ species: { 1: { minEst: { dano: 2 } }, 2: {} }, prey: rolled([1, 2], "dano", 1), draws: [{ est: 3 }] });
   g.deck.configure(ON);
@@ -342,7 +367,7 @@ test("Cartela 2: trancada fica de fora; liberada, vem depois da 1", async () => 
 
 test("evaluate: a decisão e o ranking das regiões, sem mandar nada", async () => {
   const species = { 1: { regiao: "galar", minEst: { dano: 1 } }, 2: { regiao: "paldea", minEst: { spawn: 1 } }, 3: { regiao: "kanto" } };
-  const g = game({ species });
+  const g = game({ species, level: 80000 });
   g.deck.configure({ ...ON, regionMode: "auto" });
   const d = await g.deck.evaluate();
   assert.equal(g.sent.length, 0);
