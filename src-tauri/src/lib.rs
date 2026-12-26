@@ -11,6 +11,7 @@ mod layout;
 mod memory;
 mod hunt;
 mod sniper;
+mod mcp_bridge;
 mod page;
 mod menus;
 mod prompt;
@@ -89,6 +90,7 @@ pub fn run() {
             log_to_file(handle);
             hunt::load(handle);
             deck::setup(handle)?;
+            mcp_bridge::start(handle);
             hunt::update_later(handle);
             automation::start_auto_hunt_timer(handle);
             #[cfg(not(target_os = "linux"))]

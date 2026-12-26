@@ -162,6 +162,9 @@
 
   function onMarket(m) {
     if (!config?.scanner) return;
+    // MCP uses an account outside Sniper's scanner/buyers. As a final guard,
+    // ignore its reply if the scanner changed while a read was in flight.
+    if (window.__deckMarket?.isBridgeResponse?.(m)) return;
     if (m.aba === 'itens' && m.resumo && typeof m.resumo === 'object') {
       // O menor preço de cada item: os anúncios só são pedidos quando o mais barato cabe no teto de alguma regra.
       const wanted = new Set();
