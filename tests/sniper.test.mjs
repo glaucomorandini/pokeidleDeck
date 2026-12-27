@@ -129,7 +129,7 @@ test("A consultora consulta no intervalo, com poucos pedidos", async () => {
   await g.advance(2_000);
   assert.deepEqual(g.sent.map((m) => [m.t, m.ordem]), [["market.listar", "recentes"]]);
   await g.advance(30_000);
-  assert.deepEqual(g.sent.slice(1).map((m) => [m.t, m.ordem, m.moeda]), [["market.listar", "recentes", ""], ["market.listar", "menor_preco", "gold"]]);
+  assert.deepEqual(g.sent.slice(1).map((m) => [m.t, m.ordem, m.moeda]), [["market.listar", "recentes", ""], ["market.listar", "baratos", "gold"]]);
   await g.advance(5 * 60_000);
   const perMinute = g.sent.length / 5.5;
   assert.ok(perMinute <= 4, `${perMinute} pedidos por minuto`);

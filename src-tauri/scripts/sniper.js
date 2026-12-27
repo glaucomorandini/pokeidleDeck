@@ -151,10 +151,10 @@
     stats.scans++;
     stats.lastScanAt = now;
     if (rules.some((r) => r.kind === 'pokemon')) {
-      queue.push({ t: 'market.listar', tipo: 'pokemon', ordem: 'recentes', moeda: '', busca: '', criterios: [], elemento: '' });
+      queue.push({ t: 'market.listar', tipo: 'pokemon', ordem: 'recentes', moeda: '', busca: '', criterios: [], elementos: [] });
       if (cycle % 2 === 0) {
         const moeda = cycle % 4 === 0 ? 'orb' : 'gold';
-        queue.push({ t: 'market.listar', tipo: 'pokemon', ordem: 'menor_preco', moeda, busca: '', criterios: [], elemento: '' });
+        queue.push({ t: 'market.listar', tipo: 'pokemon', ordem: 'baratos', moeda, busca: '', criterios: [], elementos: [] });
       }
     }
     if (rules.some((r) => r.kind === 'item')) queue.push({ t: 'market.itens' });
