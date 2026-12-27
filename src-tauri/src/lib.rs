@@ -89,8 +89,9 @@ pub fn run() {
             #[cfg(windows)]
             log_to_file(handle);
             hunt::load(handle);
-            deck::setup(handle)?;
+            // Antes das contas: elas só recebem os scripts da ponte se a porta abriu.
             mcp_bridge::start(handle);
+            deck::setup(handle)?;
             hunt::update_later(handle);
             automation::start_auto_hunt_timer(handle);
             #[cfg(not(target_os = "linux"))]

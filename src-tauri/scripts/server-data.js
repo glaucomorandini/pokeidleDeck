@@ -1,7 +1,7 @@
-// Keeps the game rules the server sends in its `welcome` message (type chart, hunts, constants), for the local
-// pokeidle-mcp bridge. Only the fields listed in RULE_FIELDS are kept: they are the same for every player.
-// Nothing about the account (nick, gold, items, team, chat) is ever stored, and this script never sends anything:
-// the deck reads `window.__deckServerData.snapshot()` only when the bridge is enabled and asked for it.
+// Guarda as regras do jogo que o servidor manda no `welcome` (tabela de tipos, hunts, constantes), para a ponte local
+// do pokeidle-mcp. Só os campos de RULE_FIELDS ficam: são os mesmos para todo jogador. Nada da conta (nick, ouro,
+// itens, time, chat) é guardado, e este script nunca manda nada: o deck lê `window.__deckServerData.snapshot()` só
+// quando a ponte está ligada e alguém pediu.
 (() => {
   if (window.top !== window || window.__deckServerData) return;
 

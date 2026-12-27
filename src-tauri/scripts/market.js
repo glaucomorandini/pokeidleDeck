@@ -1,15 +1,18 @@
-// Lists the game's Market for the local pokeidle-mcp bridge: the same `market.listar` request the Market screen
-// sends, over the game's own socket. It only ever sends that read request (never a buy, sell or cancel), waits at
-// least as long between requests as the game itself does, and drops who sold, bought or caught each pokemon.
+// Lista o Mercado para a ponte local do pokeidle-mcp: o mesmo `market.listar` de pokémon que a tela do Mercado manda,
+// pelo socket do próprio jogo. Só manda esse pedido de leitura (nunca compra, venda ou cancelamento), espera entre os
+// pedidos pelo menos o mesmo tempo que o jogo espera e tira quem vendeu, comprou ou capturou cada pokémon.
 (() => {
   if (window.top !== window || window.__deckMarket) return;
 
-  // Same pause the game enforces between Market refreshes (shared/atualizar-mercado.mjs).
+  // A mesma pausa que o jogo impõe entre as atualizações do Mercado (shared/atualizar-mercado.mjs).
   const MIN_INTERVAL_MS = 5000;
   const TIMEOUT_MS = 8000;
-  const NOT_A_LISTING = new Set(['cotacaoLote', 'leilaoLote', 'especiesFav', 'medias', 'altoFalante', 'criado', 'meus', 'cancelado']);
-  // Only fields consumed by the read-only MCP tool are returned; do not forward
-  // arbitrary seller/account fields or other metadata from the page.
+  // As abas de resposta do Mercado que não são a vitrine de anúncios (receberMercado, no cliente do jogo).
+  const NOT_A_LISTING = new Set([
+    'cotacaoLote', 'leilaoLote', 'especiesFav', 'medias', 'altoFalante', 'criado', 'meus', 'cancelado',
+    'item', 'itens', 'especies', 'favoritos', 'leilao', 'vendedor', 'vendedorBusca', 'mutes', 'mutesBusca', 'anuncio',
+  ]);
+  // Só os campos que a ferramenta de leitura do MCP usa: nada do vendedor, da conta ou outros metadados da página.
   const LIST_FIELDS = ['id', 'preco', 'moeda', 'expiraEm'];
   const SHEET_FIELDS = ['nome', 'speciesId', 'nota', 'potencia', 'level', 'shiny', 'ivs', 'ivTotal', 'quality', 'poder', 'stats', 'tipos'];
   const RANGE_FIELDS = ['nivelMin', 'nivelMax', 'potenciaMin', 'potenciaMax', 'notaMin', 'notaMax', 'bstMin', 'bstMax', 'precoMin', 'precoMax'];
@@ -22,7 +25,8 @@
   let lastOwnRequest = null;
 
   const pick = (obj, keys) => Object.fromEntries(keys.filter((key) => obj[key] !== undefined).map((key) => [key, obj[key]]));
-  const numericMap = (obj) => obj && typeof obj === 'object' ? Object.fromEntries(Object.entries(obj).filter(([, value]) => typeof value === 'number')) : undefined;
+  const numericMap = (obj) =>
+    obj && typeof obj === 'object' ? Object.fromEntries(Object.entries(obj).filter(([, value]) => typeof value === 'number')) : undefined;
   const strip = (listing) => {
     if (!listing || typeof listing !== 'object') return null;
     const copy = pick(listing, LIST_FIELDS);
@@ -35,9 +39,13 @@
     return copy;
   };
 
+  // Com o Mercado aberto, o jogo pintaria a nossa resposta no lugar do que a pessoa está vendo.
+  const marketOpen = () => !!window.document?.getElementById?.('cm-lista');
+
   const ready = () => {
     if (!socket || socket.readyState !== 1 || window.location.host !== 'pokeidle.io') return false;
-    // Do not consume the scanner's replies or query while a Sniper purchase is pending.
+    if (marketOpen()) return false;
+    // Não consome as respostas da consultora nem consulta com uma compra do Sniper pendente.
     const sniper = window.__deckSniper?.summary();
     return !!sniper?.configured && !sniper.pending && !(sniper.on && sniper.scanner);
   };
@@ -50,26 +58,31 @@
     reject(new Error(message));
   };
 
-  // The Sniper listener runs before ours on these sockets. If the account
-  // becomes the scanner during a query, it must not treat our reply as its own.
-  // Retain the filter briefly to cover replies after a timeout.
+  const isListing = (message) => {
+    const tab = String(message?.aba ?? '');
+    return !NOT_A_LISTING.has(tab) && !tab.startsWith('historico') && [message.anuncios, message.linhas, message.itens].some(Array.isArray);
+  };
+
+  const answers = (message, request) =>
+    message.ordem === request.order &&
+    Number(message.pagina ?? 0) === request.page &&
+    (!request.currency || !message.moeda || message.moeda === request.currency);
+
+  // O listener do Sniper roda antes do nosso nestes sockets. Se a conta virar consultora durante uma consulta, ele não
+  // pode tomar a nossa resposta pela dele. O pedido fica guardado um pouco além do timeout, para respostas atrasadas.
   const isBridgeResponse = (message) => {
     const request = lastOwnRequest;
     if (!request || Date.now() - request.at > TIMEOUT_MS + 5000 || message?.t !== 'market') return false;
-    const tab = String(message.aba ?? '');
-    return !NOT_A_LISTING.has(tab) && !tab.startsWith('historico') &&
-      [message.anuncios, message.linhas, message.itens].some(Array.isArray) &&
-      message.ordem === request.order && Number(message.pagina ?? 0) === request.page &&
-      (!request.currency || !message.moeda || message.moeda === request.currency);
+    return isListing(message) && answers(message, request);
   };
 
   const receive = (ws, data) => {
     if (typeof data !== 'string') return;
-    // The game socket is the one that receives the welcome; the page may open other same-host sockets.
+    // O socket do jogo é o que recebe o welcome; a página pode abrir outros sockets para o mesmo site.
     if (data.startsWith('{"t":"welcome"')) socket = ws;
     if (ws !== socket || !waiting || !data.startsWith('{"t":"market"')) return;
     if (!ready()) {
-      abortWaiting('the account became busy with Sniper');
+      abortWaiting('the account became busy with Sniper or the Market screen');
       return;
     }
     let message;
@@ -78,31 +91,30 @@
     } catch {
       return;
     }
-    const tab = String(message.aba ?? '');
-    if (NOT_A_LISTING.has(tab) || tab.startsWith('historico')) return;
-    // Depending on the filters the game answers in `anuncios`, `linhas` or `itens`, sometimes with an empty one first.
+    if (!isListing(message)) return;
+    // Conforme os filtros, o jogo responde em `anuncios`, `linhas` ou `itens`, às vezes com uma lista vazia antes.
     const lists = [message.anuncios, message.linhas, message.itens].filter(Array.isArray);
-    if (!lists.length) return;
     const listings = lists.find((list) => list.length) ?? lists[0];
-    // Only the answer to our own request: the Market screen may be asking for a different page or order.
-    if (message.ordem !== waiting.order || Number(message.pagina ?? 0) !== waiting.page) return;
-    if (waiting.currency && message.moeda && message.moeda !== waiting.currency) return;
+    // Só a resposta ao nosso pedido: a tela do Mercado pode estar pedindo outra página ou outra ordem.
+    if (!answers(message, waiting)) return;
     const { resolve, timer } = waiting;
     waiting = null;
+    lastOwnRequest = null;
     clearTimeout(timer);
     resolve({ total: message.total, pagina: message.pagina, porPagina: message.porPagina, listings: listings.map(strip).filter(Boolean) });
   };
 
   const send = async (filter) => {
-    if (!ready()) throw new Error('the account is offline or busy with Sniper');
-    // Observe other Market activity without blocking or changing it. Wait until
-    // the existing game rate limit has elapsed; do not compete with normal UI.
+    if (!ready()) throw new Error('the account is offline or busy with Sniper or the Market screen');
+    // Observa o resto da atividade no Mercado sem bloquear nem mudar nada: espera a pausa do jogo passar e não disputa
+    // com a tela.
     const wait = lastSentAt + MIN_INTERVAL_MS - Date.now();
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     if (!ready() || Date.now() - lastSentAt < MIN_INTERVAL_MS) throw new Error('the account is busy; retry later');
     const order = filter.ordem ?? 'baratos';
-    // The game counts pages from 0.
+    // O jogo conta as páginas a partir de 0.
     const page = Number(filter.pagina) > 0 ? Number(filter.pagina) : 0;
+    const currency = filter.moeda ?? '';
     const answer = new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         if (waiting && waiting.resolve === resolve) {
@@ -110,36 +122,36 @@
           reject(new Error('the game did not answer the Market request'));
         }
       }, TIMEOUT_MS);
-      waiting = { resolve, reject, order, page, currency: filter.moeda ?? '', timer };
+      waiting = { resolve, reject, order, page, currency, timer };
     });
     lastSentAt = Date.now();
-    lastOwnRequest = { order, page, currency: filter.moeda ?? '', at: lastSentAt };
+    lastOwnRequest = { order, page, currency, at: lastSentAt };
     sendingOwn = true;
     try {
       socket.send(
         JSON.stringify({
           t: 'market.listar',
-        tipo: filter.tipo === 'item' ? 'item' : 'pokemon',
-        moeda: filter.moeda ?? '',
-        busca: String(filter.busca ?? '').slice(0, 40),
-        ordem: order,
-        criterios: [],
-        elementos: Array.isArray(filter.elementos) ? filter.elementos : [],
-        tiposUnidos: true,
-        categoria: '',
-        soShiny: filter.soShiny === true,
-        soP5: false,
-        soMega: false,
-        soLendario: false,
-        soTmElemental: false,
-        soTmAoe: false,
-        semOutland: false,
-        ...Object.fromEntries(RANGE_FIELDS.map((field) => [field, filter[field] ?? ''])),
-        pagina: page,
-        especieId: 0,
-      }),
+          tipo: 'pokemon',
+          moeda: currency,
+          busca: String(filter.busca ?? '').slice(0, 40),
+          ordem: order,
+          criterios: [],
+          elementos: Array.isArray(filter.elementos) ? filter.elementos : [],
+          tiposUnidos: true,
+          categoria: '',
+          soShiny: filter.soShiny === true,
+          soP5: false,
+          soMega: false,
+          soLendario: false,
+          soTmElemental: false,
+          soTmAoe: false,
+          semOutland: false,
+          ...Object.fromEntries(RANGE_FIELDS.map((field) => [field, filter[field] ?? ''])),
+          pagina: page,
+          especieId: 0,
+        }),
       );
-    } catch (e) {
+    } catch {
       abortWaiting('the Market request could not be sent');
     } finally {
       sendingOwn = false;
@@ -151,7 +163,7 @@
     value: Object.freeze({
       ready,
       isBridgeResponse,
-      // One request at a time, so answers are never mixed up.
+      // Um pedido por vez, para as respostas nunca se misturarem.
       list: (filter) => {
         const result = queue.then(() => send(filter ?? {}));
         queue = result.catch(() => {});
@@ -167,7 +179,7 @@
       const ws = Reflect.construct(target, args, newTarget);
       try {
         if (new URL(String(args[0]), location.href).host === location.host) {
-          // Record only timing of outgoing Market requests; never modify or suppress existing calls.
+          // Só anota a hora dos pedidos ao Mercado; nunca muda nem segura os pedidos da página.
           const originalSend = ws.send;
           ws.send = function (data) {
             if (ws === socket && typeof data === 'string' && /^\s*\{\s*"t"\s*:\s*"market\./.test(data)) {

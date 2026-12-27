@@ -253,6 +253,21 @@ python3 tests/linux-grid.py src-tauri/target/debug/pokeidle-deck
 O teste abre quatro páginas locais, confere o tamanho dos painéis e os dados de cada conta,
 reinicia o app e verifica restauração e exclusão.
 
+### Ponte MCP (opcional)
+
+O [pokeidle-mcp](https://github.com/darlanhms/pokeidle-mcp) consulta o Mercado e as regras do jogo por uma ponte local
+do deck. Ela fica desligada até existir um `mcp-bridge.json` na pasta de dados (ou em `DECK_DATA_DIR`):
+
+```json
+{ "port": 47615, "token": "um segredo com pelo menos 16 caracteres" }
+```
+
+Com o arquivo, o deck escuta só em `127.0.0.1` e responde `GET /server-data` (as regras do `welcome`) e
+`GET /market?order=baratos&page=1&...` (uma página de pokémon do Mercado), com `Authorization: Bearer <token>`.
+Pedidos de páginas web (com `Origin`), com outro `Host` ou com outro verbo são recusados. A ponte só manda
+`market.listar`, no máximo um a cada 5 s, e nunca usa a consultora ou as compradoras do Sniper, nem a conta que está
+com o Mercado aberto. Mudanças no arquivo valem ao reabrir o deck. Ele guarda o token: deixe-o privado.
+
 Para lançar uma versão, suba uma tag `v*`. O GitHub Actions (`.github/workflows/release.yml`) roda os testes,
 gera o `.dmg` universal do macOS e o instalador `.exe` do Windows, e publica os dois no Release:
 
