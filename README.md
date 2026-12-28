@@ -135,6 +135,25 @@ teto em ouro e/ou em gemas, uma quantidade (ou sem limite) e a conta que compra.
 - Na conta que consulta, a tela do Mercado do jogo, se aberta, pode piscar com os resultados das consultas: deixe
   como consultora uma conta em que você não navega pelo Mercado.
 
+### Copiar para o ChatGPT
+
+No menu **⋯** de cada conta, dois itens copiam para a área de transferência um texto pronto para colar no ChatGPT (ou
+em outro assistente). O texto tem uma tabela, com uma linha por pokémon (nível, potência, qualidade, nota, IVs, stats,
+poder e TMs), e, no fim, as regras de cálculo do jogo.
+
+- **Copiar time para o ChatGPT:** os pokémon do time, na ordem dos slots.
+- **Copiar Mercado para o ChatGPT…:** abre uma janelinha. Antes, abra no jogo a lista de anúncios de pokémon do
+  Mercado, com o filtro que quiser. Na janelinha, escolha o que copiar:
+  - **Só a página aberta no jogo:** copia o que a tela já mostra, sem pedir nada ao jogo.
+  - **As primeiras N páginas** (até 20): pede as páginas do mesmo filtro, uma a cada 3 s, como quem folheia na mão,
+    e no fim volta para a página em que você estava.
+  - **Até o preço X:** com o filtro em ouro ou em gemas, folheia e copia só os anúncios de até X. Na ordem do mais
+    barato, para na primeira página que passa de X.
+
+Se você mexer no Mercado no meio da cópia, ela para e copia só o que já leu, avisando no texto. Tudo fica no seu
+computador: o deck lê o que o jogo já mandou para a página, sem a ponte MCP. O texto não leva seu nick, seu ouro, o
+vendedor nem os ids dos anúncios.
+
 ## Instalar no Arch Linux
 
 No Arch x86_64 com `base-devel` instalado, abra um terminal na raiz deste checkout e rode:

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Copiar Mercado</title>
+    <link rel="stylesheet" href="/src/style.css" />
+    <script type="module" src="/src/marketExport.ts" defer></script>
+  </head>
+  <body class="dialog">
+    <main>
+      <section class="banner" id="banner">
+        <div class="banner-text">
+          <strong id="banner-title">Lendo o Mercado da conta…</strong>
+          <span id="banner-text"></span>
+        </div>
+      </section>
+
+      <section class="item" aria-labelledby="mode-title">
+        <div class="item-head"><strong id="mode-title">O que copiar</strong></div>
+        <label><input type="radio" name="mode" value="current" /> Só a página aberta no jogo</label>
+        <label>
+          <input type="radio" name="mode" value="pages" /> As primeiras
+          <input class="count" id="pages" type="number" min="1" max="20" step="1" inputmode="numeric" />
+          páginas
+        </label>
+        <label>
+          <input type="radio" name="mode" value="price" /> Até o preço
+          <input class="count" id="price" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" />
+          <span id="currency">ouro</span>
+        </label>
+        <p class="info" id="mode-hint"></p>
+      </section>
+
+      <p class="info" id="status"></p>
+
+      <div class="actions">
+        <button type="button" id="cancel" hidden>Parar</button>
+        <button type="button" class="primary" id="copy">Copiar</button>
+      </div>
+    </main>
+  </body>
+</html>

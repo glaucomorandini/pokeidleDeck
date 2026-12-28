@@ -25,6 +25,10 @@ fn main() {
         "prompt_info",
         "prompt_fit",
         "prompt_submit",
+        "market_export_info",
+        "market_export_start",
+        "market_export_status",
+        "market_export_cancel",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))
         .expect("failed to run tauri-build");

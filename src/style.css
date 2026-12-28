@@ -832,7 +832,8 @@ body.dialog input.count {
   text-align: right;
 }
 
-body.dialog input[type="checkbox"] {
+body.dialog input[type="checkbox"],
+body.dialog input[type="radio"] {
   width: 16px;
   height: 16px;
   margin: 0;

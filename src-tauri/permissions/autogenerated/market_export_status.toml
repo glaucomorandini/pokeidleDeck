@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-market-export-status"
+description = "Enables the market_export_status command without any pre-configured scope."
+commands.allow = ["market_export_status"]
+
+[[permission]]
+identifier = "deny-market-export-status"
+description = "Denies the market_export_status command without any pre-configured scope."
+commands.deny = ["market_export_status"]

@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "market-export",
+  "description": "A janela que copia o Mercado de uma conta para o ChatGPT",
+  "windows": ["market-export-*"],
+  "permissions": [
+    "core:default",
+    "allow-market-export-info",
+    "allow-market-export-start",
+    "allow-market-export-status",
+    "allow-market-export-cancel"
+  ]
+}

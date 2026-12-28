@@ -298,6 +298,9 @@ pub fn account_menu(app: AppHandle, window: Window, id: Uuid) -> Result<(), Stri
                 )?,
                 &entry("power", if account.off { "Ligar esta conta" } else { "Desligar esta conta (fica no deck, sem rodar nada)" }, true)?,
                 &PredefinedMenuItem::separator(&app)?,
+                &entry("copyteam", "Copiar time para o ChatGPT", !account.off)?,
+                &entry("copymarket", "Copiar Mercado para o ChatGPT…", !account.off)?,
+                &PredefinedMenuItem::separator(&app)?,
                 &swap_submenu()?,
                 &PredefinedMenuItem::separator(&app)?,
                 &entry("inspect", "Inspecionar página", !account.off)?,
@@ -356,6 +359,8 @@ pub fn dispatch(app: &AppHandle, action: &str) {
                 "autohuntpanel" => automation::open_auto_hunt(app, id),
                 "autoprey" => crate::autoprey::toggle(app, id),
                 "autopreypanel" => crate::autoprey::open(app, id),
+                "copyteam" => crate::export::copy_team(app, id),
+                "copymarket" => crate::export::open_market(app, id),
                 "remove" => accounts::confirm_remove(app, id),
                 _ => {}
             }

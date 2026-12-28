@@ -6,6 +6,7 @@ mod automation;
 mod autoprey;
 mod config;
 mod deck;
+mod export;
 mod layout;
 #[cfg(not(target_os = "linux"))]
 mod memory;
@@ -50,6 +51,7 @@ pub fn run() {
     }
     let app = builder
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .manage(menus::AppMenuState::default())
         .manage(prompt::PromptState::default())
         .manage(automation::Automation::default())
@@ -82,6 +84,10 @@ pub fn run() {
             prompt::prompt_info,
             prompt::prompt_fit,
             prompt::prompt_submit,
+            export::market_export_info,
+            export::market_export_start,
+            export::market_export_status,
+            export::market_export_cancel,
         ])
         .on_menu_event(menus::on_menu_event)
         .setup(|app| {

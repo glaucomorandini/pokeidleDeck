@@ -12,7 +12,7 @@ export default defineConfig(() => ({
   clearScreen: false,
   build: {
     rollupOptions: {
-      input: { main: "index.html", prompt: "prompt.html", restock: "restock.html", autohunt: "autohunt.html", autoprey: "autoprey.html", sniper: "sniper.html" },
+      input: { main: "index.html", prompt: "prompt.html", restock: "restock.html", autohunt: "autohunt.html", autoprey: "autoprey.html", sniper: "sniper.html", marketExport: "market-export.html" },
     },
   },
   // 2. tauri expects a fixed port, fail if that port is not available
