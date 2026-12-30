@@ -1,21 +1,23 @@
-// Copia para o ChatGPT (ou outro assistente) o time da conta e os pokémon do Mercado que o filtro aberto no jogo mostra,
+// Copia para o ChatGPT (ou outro assistente) os times, os anúncios do Mercado e as vendas da Tabela de preços,
 // em Markdown: uma tabela com uma linha por pokémon e, no fim, as regras de cálculo do jogo.
 //
-// O time sai do estado que o servidor manda (`welcome` e os `estado` em delta, remontados como no
-// `shared/estado-delta.mjs` do jogo): os pokémon com `slot`, na ordem do slot.
+// As fichas vêm do estado que o servidor manda (`welcome` e os `estado` em delta). O time ativo usa os slots.
+// Para o PvP, o mesmo `pvp.info` do painel traz os IDs da equipe em uso, já na ordem certa.
 //
 // O Mercado sai das respostas que o próprio jogo pediu: este script guarda o último `market.listar` que a tela do Mercado
 // mandou e a resposta dele. "Página atual" não manda nada ao servidor. "Primeiras N páginas" e "até o preço X" reenviam
 // esse mesmo pedido, só com outra `pagina`, um por vez e com uma pausa entre eles (o mesmo que folhear na mão), e no fim
 // pedem de novo a página em que a pessoa estava, para a tela voltar a ela. Mexer no Mercado no meio da cópia para tudo.
 //
-// Nada da conta (nick, ouro, itens) nem do vendedor ou ids entram no texto. O deck lê `window.__deckExport` e grava o
+// A Tabela de preços usa market.historicoGlobal. A próxima página depende de temMais, sem total de vendas.
+// Nada da conta (nick, ouro, itens), comprador, vendedor ou ids entra no texto. O deck lê `window.__deckExport` e grava o
 // texto na área de transferência; este script nunca compra, vende nem cancela nada.
 (() => {
   if (window.top !== window || window.__deckExport) return;
 
   const PAGE_GAP_MS = 3000; // entre dois pedidos de página
   const PAGE_TIMEOUT_MS = 8000; // sem resposta nesse tempo, a cópia para com o que já leu
+  const PVP_TIMEOUT_MS = 8000; // menor que o limite de 10 s da chamada do deck
   const ERROR_WINDOW_MS = 3000; // um `erro` logo depois de um pedido nosso é a recusa dele
   const SENT_MAX_AGE_MS = 15000;
   const MAX_PAGES = 20;
@@ -38,14 +40,18 @@
   let socket = null;
   // O espelho do estado da conta: só os pokémon (o resto do estado não entra no texto).
   let pokemons = null;
+  let pendingPvp = null;
   const rules = {};
   // Os `market.listar` que saíram e ainda esperam resposta: de onde vieram (`game`, `export`, `restore` ou `other`).
   let sent = [];
   // O último pedido da tela do Mercado e a resposta dele.
   let current = null;
+  let salesFilter = null;
   let own = null; // a origem do pedido que este script está mandando agora
   let lastOwnAt = 0;
   let job = null;
+  // As duas janelas compartilham a paginação, mas cada uma recolhe apenas o seu resultado.
+  const jobs = new Map();
 
   const n = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Math.round(Number(v)).toLocaleString('en-US') : '—');
   const d = (v, places) =>
@@ -53,6 +59,9 @@
   const cel = (v) => String(v ?? '—').replace(/\|/g, '/').replace(/\s*\n+\s*/g, ' ').trim() || '—';
   const row = (cells) => `| ${cells.map(cel).join(' | ')} |`;
   const marketOpen = () => !!window.document?.getElementById?.('cm-lista');
+  const salesTable = () => window.document?.getElementById?.('cm-hist-corpo');
+  const sourceOpen = (sales) => sales ? !!salesTable()?.classList?.contains('cm-hist-global') : marketOpen();
+  const sourceFilter = (sales) => sales ? salesFilter : current;
 
   // ---------- o espelho do time ----------
 
@@ -75,6 +84,40 @@
 
   const teamList = () =>
     [...(pokemons?.values() ?? [])].filter((p) => p && p.slot != null).sort((a, b) => Number(a.slot) - Number(b.slot));
+
+  function finishPvp(result) {
+    if (!pendingPvp) return;
+    clearTimeout(pendingPvp.timer);
+    pendingPvp.resolve(result);
+    pendingPvp = null;
+  }
+
+  function requestPvp() {
+    if (pendingPvp) return { error: 'Já há uma consulta PvP em andamento.' };
+    if (socket?.readyState !== 1) return { error: 'Espere a conta reconectar.' };
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => finishPvp({ error: 'O jogo demorou a responder. Tente novamente.' }), PVP_TIMEOUT_MS);
+      pendingPvp = { resolve, timer };
+      try {
+        socket.send(JSON.stringify({ t: 'pvp.info' }));
+      } catch {
+        finishPvp({ error: 'Não foi possível consultar o time PvP. Tente novamente.' });
+      }
+    });
+  }
+
+  function onPvp(ids) {
+    // Há atualizações só de fila ou ranking. As formações salvas também não indicam quem está em campo.
+    if (!pendingPvp || ids === undefined) return;
+    if (ids === null || (Array.isArray(ids) && !ids.length)) {
+      return finishPvp({ error: 'Nenhum Pokémon configurado no time PvP.' });
+    }
+    const team = Array.isArray(ids) ? ids.map((id) => pokemons.get(id)) : null;
+    if (!team || team.some((p) => !p) || new Set(ids).size !== team.length) {
+      return finishPvp({ error: 'Não foi possível identificar toda a equipe PvP. Tente novamente.' });
+    }
+    finishPvp({ team });
+  }
 
   // ---------- o texto ----------
 
@@ -106,16 +149,19 @@
   // As colunas que o time e o Mercado têm em comum.
   const POKEMON_HEAD = ['Pokémon', 'Tipos', 'Shiny', 'Nível', 'Potência', 'Qualidade', 'Nota', 'IV soma',
     `IV (${STATS_LABEL})`, `Stats (${STATS_LABEL})`, 'Refino', 'Poder', 'TMs'];
-  const pokemonCells = (p) => [
-    name(p), types(p), p.shiny ? 'sim' : 'não', n(p.level), potency(p), d(p.quality ?? p.qualidade, 3), d(p.nota, 2),
+  const pokemonCells = (p, sales = false) => [
+    name(p), types(p), sales && p.shiny == null ? '—' : p.shiny ? 'sim' : 'não',
+    n(p.level), potency(p), d(p.quality ?? p.qualidade, 3), d(p.nota, sales ? 3 : 2),
     n(ivTotal(p)), perStat(p.ivs), perStat(p.stats), refine(p), n(p.poder), tms(p),
   ];
 
   const currencyName = (c) => (c === 'orb' ? 'gemas' : c === 'gold' ? 'ouro' : c || '—');
-  const when = (ms) => {
-    const t = Number(ms);
+  const when = (ms, withYear = false) => {
+    const t = typeof ms === 'string' && !Number.isFinite(Number(ms)) ? Date.parse(ms) : Number(ms);
     if (!Number.isFinite(t) || t <= 0) return '—';
-    return new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    return new Date(t).toLocaleString('pt-BR', {
+      day: '2-digit', month: '2-digit', year: withYear ? 'numeric' : undefined, hour: '2-digit', minute: '2-digit',
+    });
   };
   const now = () => new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 
@@ -146,21 +192,33 @@
   const INTRO = 'PokeIdle é um MMO idle de pokémon com regras próprias: use as regras do fim deste texto, e não as dos jogos '
     + `oficiais. IV e Stats estão na ordem ${STATS_LABEL}. "—" é dado que o jogo não mandou.`;
 
-  async function teamText() {
-    const team = teamList();
-    if (!pokemons) return { error: 'o jogo ainda não mandou o estado da conta; espere carregar' };
-    if (!team.length) return { error: 'nenhum pokémon no time' };
+  async function teamText(mode = 'active') {
+    if (!pokemons) return { error: 'Espere o jogo carregar os dados da conta.' };
+    if (mode !== 'active' && mode !== 'pvp') return { error: 'Tipo de time desconhecido.' };
+    const pvp = mode === 'pvp';
+    const { team, error } = pvp ? await requestPvp() : { team: teamList() };
+    if (error) return { error };
+    if (!team.length) return { error: 'Nenhum Pokémon no time ativo.' };
     const head = ['Slot', ...POKEMON_HEAD, 'HP de combate'];
     const lines = [
-      `# Meu time no PokeIdle (${team.length} pokémon)`, '', INTRO, `Copiado em ${now()} pelo PokeIdle Deck.`, '',
+      `# Meu time ${pvp ? 'PvP' : 'ativo'} no PokeIdle (${team.length} pokémon)`, '', INTRO, `Copiado em ${now()} pelo PokeIdle Deck.`, '',
       row(head), `|${head.map(() => '---').join('|')}|`,
-      ...team.map((p) => row([Number(p.slot) + 1, ...pokemonCells(p), n(p.maxHp)])),
+      ...team.map((p, i) => row([(pvp ? i : Number(p.slot)) + 1, ...pokemonCells(p), n(p.maxHp)])),
       '', await rulesFooter(),
     ];
     return { text: lines.join('\n'), count: team.length };
   }
 
   function describeFilter(req) {
+    if (req.t === 'market.historicoGlobal') {
+      const order = req.ordem || 'recentes';
+      const parts = [ORDERS[order] ?? order, CURRENCIES[req.moeda || '']];
+      if (req.busca) parts.push(req.busca.startsWith('#') ? 'busca por código' : `busca: "${cel(req.busca)}"`);
+      if (req.elemento) parts.push(req.elemento);
+      if (req.soShiny) parts.push(FLAGS.soShiny);
+      if (req.soP5) parts.push(FLAGS.soP5);
+      return parts.join(' · ');
+    }
     const parts = [`ordem: ${ORDERS[req.ordem] ?? req.ordem ?? '—'}`, `moeda: ${CURRENCIES[req.moeda ?? ''] ?? req.moeda}`];
     if (req.busca) parts.push(`busca: "${String(req.busca)}"`);
     const elements = Array.isArray(req.elementos) ? req.elementos.filter(Boolean) : [];
@@ -184,29 +242,37 @@
   const isPokemonListing = (a) => a && typeof a === 'object' && (a.tipo === 'pokemon' || !!a.ficha?.speciesId) && a.ficha;
 
   async function marketText(state) {
+    const sales = state.sales;
     const pageNumbers = [...state.pages.keys()].sort((a, b) => a - b);
     const read = pageNumbers.flatMap((p) => state.pages.get(p)).filter(isPokemonListing);
     const kept = state.mode === 'price'
-      ? read.filter((a) => a.moeda === state.request.moeda && Number(a.preco) <= state.maxPrice)
+      ? read.filter((a) => a.moeda === state.request.moeda && a.preco != null && Number(a.preco) <= state.maxPrice)
       : read;
     const perPage = state.perPage || 24;
     const totalPages = Math.max(1, Math.ceil((state.total || 0) / perPage));
     const pagesText = pageNumbers.length
       ? pageNumbers.length === 1 ? `página ${pageNumbers[0] + 1}` : `páginas ${pageNumbers.map((p) => p + 1).join(', ')}`
       : 'nenhuma página';
-    const head = ['#', ...POKEMON_HEAD, 'Preço', 'Moeda', 'Expira em'];
+    const head = ['#', ...POKEMON_HEAD, sales ? 'Valor pago' : 'Preço', 'Moeda', sales ? 'Data e hora da venda' : 'Expira em'];
     const lines = [
-      `# Mercado da Comunidade do PokeIdle (${kept.length} pokémon)`, '', INTRO, `Copiado em ${now()} pelo PokeIdle Deck.`, '',
+      sales ? `# Tabela de preços do PokeIdle (${kept.length} ${kept.length === 1 ? 'venda' : 'vendas'} de Pokémon)`
+        : `# Mercado da Comunidade do PokeIdle (${kept.length} pokémon)`,
+      '', INTRO, `Copiado em ${now()} pelo PokeIdle Deck.`, '',
       `- Filtro do jogo: ${describeFilter(state.request)}`,
-      `- Anúncios no filtro: ${n(state.total)} (${n(totalPages)} páginas de ${n(perPage)}); lidas: ${pagesText}`,
+      sales ? `- Vendas concluídas no servidor, uma por linha. Origem: ${pagesText}`
+        : `- Anúncios no filtro: ${n(state.total)} (${n(totalPages)} páginas de ${n(perPage)}); lidas: ${pagesText}`,
     ];
     if (state.mode === 'price') {
-      lines.push(`- Só os de até ${n(state.maxPrice)} ${currencyName(state.request.moeda)}: ${kept.length} de ${read.length} anúncios lidos`);
+      const limit = `${n(state.maxPrice)} ${currencyName(state.request.moeda)}`;
+      lines.push(sales ? `- Valor máximo: ${limit}. Vendas no limite: ${kept.length} de ${read.length}.`
+        : `- Só os de até ${limit}: ${kept.length} de ${read.length} anúncios lidos`);
     }
     if (state.note) lines.push(`- Atenção: ${state.note}`);
     lines.push('', row(head), `|${head.map(() => '---').join('|')}|`);
-    kept.forEach((a, i) => lines.push(row([i + 1, ...pokemonCells(a.ficha), n(a.preco), currencyName(a.moeda), when(a.expiraEm)])));
-    if (!kept.length) lines.push('', '(nenhum pokémon)');
+    kept.forEach((a, i) => lines.push(row([
+      i + 1, ...pokemonCells(a.ficha, sales), n(a.preco), currencyName(a.moeda), sales ? when(a.em, true) : when(a.expiraEm),
+    ])));
+    if (!kept.length) lines.push('', sales ? '(nenhuma venda de Pokémon)' : '(nenhum pokémon)');
     lines.push('', await rulesFooter());
     return { text: lines.join('\n'), count: kept.length };
   }
@@ -242,6 +308,13 @@
     const requests = msg.t === 'market.atualizar' && Array.isArray(msg.pedidos) ? msg.pedidos : [msg];
     for (const request of requests) {
       if (!request || typeof request !== 'object') continue;
+      if (request.t === 'market.historicoGlobal') {
+        if (!own) {
+          salesFilter = { request, response: null, host: salesTable() };
+          if (job?.sales) stop('a Tabela de preços mudou de filtro ou página', false);
+        }
+        continue;
+      }
       const origin = own ?? (fromTheGame(request) ? 'game' : 'other');
       if (request.t === 'market.listar') {
         sent.push({ origin, ordem: request.ordem, pagina: Number(request.pagina ?? 0), moeda: request.moeda ?? '', at, payload: request });
@@ -249,7 +322,7 @@
       if (origin !== 'game') continue;
       // A tela pediu outra coisa: a resposta que vale passa a ser a deste pedido.
       current = request.t === 'market.listar' ? { request, response: null } : null;
-      if (job?.state === 'running') stop('a cópia parou porque o Mercado mudou na tela (filtro ou página)', false);
+      if (job && !job.sales) stop('a cópia parou porque o Mercado mudou na tela (filtro ou página)', false);
     }
   }
 
@@ -265,7 +338,35 @@
       linhas: listingsOf(m),
     };
     if (s.origin === 'game' && current?.request === s.payload) current.response = page;
-    else if (s.origin === 'export') received(s.pagina, page);
+    else if (s.origin === 'export' && !job?.sales) received(s.pagina, page);
+  }
+
+  // O jogo calcula a nota na tela quando a ficha não a traz. Leia o selo da mesma linha depois de o jogo pintar a página.
+  function onSales(m) {
+    const filter = salesFilter;
+    if (!filter || filter.request.tipo !== 'pokemon' || !Array.isArray(m.linhas)) return;
+    if (m.seq != null && m.seq !== filter.request.seq) return;
+    const pagina = Number(m.pagina ?? 0);
+    const active = job?.sales && job.request === filter.request && job.waiting === pagina ? job : null;
+    if (!active && pagina !== Number(filter.request.pagina ?? 0)) return;
+    setTimeout(() => {
+      if (filter !== salesFilter || filter.host !== salesTable() || !sourceOpen(true)) return;
+      const linhas = [];
+      m.linhas.forEach((sale, index) => {
+        if (sale?.tipo !== 'pokemon') return;
+        const ficha = { ...sale.ficha };
+        ficha.nome ??= sale.descricao;
+        if (ficha.nota == null) {
+          const badge = filter.host.querySelector?.(`.cm-hist-item-poke[data-idx="${index}"] .pk-selo-n`);
+          const score = badge?.textContent?.match(/\d+(?:[.,]\d+)?/);
+          if (score) ficha.nota = Number(score[0].replace(',', '.'));
+        }
+        linhas.push({ tipo: 'pokemon', ficha, preco: sale.bruto, moeda: sale.moeda, em: sale.em });
+      });
+      const page = { pagina, linhas, more: !!m.temMais };
+      if (!active) filter.response = page;
+      else if (active === job) received(pagina, page);
+    }, 0);
   }
 
   function receive(ws, data) {
@@ -273,7 +374,7 @@
     if (data.startsWith('{"t":"welcome"')) socket = ws;
     if (ws !== socket) return;
     const head = /^\{"t":"([^"]*)"/.exec(data);
-    if (!head || !['welcome', 'estado', 'market', 'erro'].includes(head[1])) return;
+    if (!head || !['welcome', 'estado', 'pvp', 'market', 'erro'].includes(head[1])) return;
     let m;
     try {
       m = JSON.parse(data);
@@ -281,10 +382,20 @@
       return;
     }
     if (m.t === 'welcome') {
+      if (job?.sales) stop('a conta reconectou', false);
+      salesFilter = null;
+      finishPvp({ error: 'A conta reconectou. Tente novamente.' });
+      pokemons = null;
       for (const key of ['maxEquipe', 'potencias', 'multShinyStats']) if (m[key] !== undefined) rules[key] = m[key];
       mergeState(m.estado);
     } else if (m.t === 'estado') {
       mergeState(m.estado);
+    } else if (m.t === 'pvp') {
+      onPvp(m.time);
+    } else if (m.t === 'erro' && pendingPvp && m.chave?.startsWith('pvp.')) {
+      finishPvp({ error: 'O jogo recusou a consulta PvP. Tente novamente.' });
+    } else if (m.t === 'market' && m.aba === 'historicoGlobal') {
+      onSales(m);
     } else if (m.t === 'market') {
       onMarket(m);
     } else if (m.t === 'erro' && job?.state === 'running' && job.waiting != null && Date.now() - job.sentAt < ERROR_WINDOW_MS
@@ -310,46 +421,54 @@
 
   // ---------- a cópia ----------
 
-  function marketInfo() {
-    const r = current?.response;
+  function marketInfo(sales = false) {
+    const source = sourceFilter(sales);
+    const r = source?.response;
+    const open = sourceOpen(sales);
+    const valid = sales ? source?.host === salesTable() && source?.request.tipo === 'pokemon' : source?.request.t === 'market.listar';
     return {
-      open: marketOpen(),
-      ready: !!(marketOpen() && r && current.request.t === 'market.listar'),
-      filter: current ? describeFilter(current.request) : null,
+      open,
+      ready: !!(open && valid && r),
+      filter: source ? describeFilter(source.request) : null,
       total: r?.total ?? null,
       perPage: r?.porPagina || null,
       page: r ? r.pagina + 1 : null,
-      pages: r ? Math.max(1, Math.ceil(r.total / (r.porPagina || 24))) : null,
-      currency: current?.request.moeda ?? null,
-      order: current?.request.ordem ?? null,
-      state: job?.state ?? 'idle',
+      pages: r && !sales ? Math.max(1, Math.ceil(r.total / (r.porPagina || 24))) : null,
+      currency: source?.request.moeda ?? null,
+      order: source?.request.ordem ?? null,
+      state: jobs.get(sales)?.state ?? 'idle',
     };
   }
 
-  function marketStart(options) {
-    if (job?.state === 'running') return { error: 'já estou copiando o Mercado' };
+  function marketStart(options, sales = false) {
+    if (['running', 'building'].includes(job?.state)) return { error: 'já há uma cópia em andamento nesta conta' };
     if (!socket || socket.readyState !== 1) return { error: 'a conta não está conectada ao jogo' };
-    if (!marketOpen()) return { error: 'abra o Mercado de pokémon nesta conta' };
-    if (!current || current.request.t !== 'market.listar') return { error: 'abra a lista de anúncios de pokémon no Mercado' };
-    if (!current.response) return { error: 'espere o Mercado mostrar os anúncios do filtro' };
+    const source = sourceFilter(sales);
+    if (sales) {
+      if (!marketInfo(true).ready) return { error: 'abra a Tabela de preços, selecione Pokémon e espere carregar' };
+    } else {
+      if (!marketOpen()) return { error: 'abra o Mercado de pokémon nesta conta' };
+      if (!source || source.request.t !== 'market.listar') return { error: 'abra a lista de anúncios de pokémon no Mercado' };
+      if (!source.response) return { error: 'espere o Mercado mostrar os anúncios do filtro' };
+    }
     const mode = ['current', 'pages', 'price'].includes(options?.mode) ? options.mode : null;
     if (!mode) return { error: 'modo inválido' };
     const pages = Math.round(Number(options.pages));
     if (mode === 'pages' && !(pages >= 1 && pages <= MAX_PAGES)) return { error: `de 1 a ${MAX_PAGES} páginas` };
     const maxPrice = Math.floor(Number(options.maxPrice));
     if (mode === 'price' && !(maxPrice > 0)) return { error: 'preço inválido' };
-    const request = current.request;
-    if (mode === 'price' && !request.moeda) return { error: 'para "até o preço", escolha ouro ou gemas no filtro do Mercado' };
-    const r = current.response;
+    const { request, response: r } = source;
+    if (mode === 'price' && !request.moeda) return { error: 'para "até o preço", escolha ouro ou gemas no filtro do jogo' };
     const perPage = r.porPagina || r.linhas.length || 24;
-    const totalPages = Math.max(1, Math.ceil(r.total / perPage));
+    const totalPages = sales ? (r.more ? MAX_PAGES : r.pagina + 1) : Math.max(1, Math.ceil(r.total / perPage));
     job = {
-      state: 'running', mode, maxPrice, request, total: r.total, perPage,
+      state: 'running', sales, mode, maxPrice, request, total: r.total, perPage,
       originalPage: Number(request.pagina ?? 0),
       of: mode === 'current' ? 1 : Math.min(mode === 'pages' ? pages : MAX_PAGES, totalPages),
       pages: new Map(), lastPage: Number(request.pagina ?? 0), waiting: null, sentAt: 0, timer: null,
       note: null, result: null,
     };
+    jobs.set(sales, job);
     if (mode === 'current') {
       job.pages.set(r.pagina, r.linhas);
       finish(false);
@@ -378,7 +497,7 @@
 
   function ask(p) {
     if (job?.state !== 'running') return;
-    if (!marketOpen()) return stop('a cópia parou porque o Mercado foi fechado', false);
+    if (!sourceOpen(job.sales)) return stop(job.sales ? 'a Tabela de preços foi fechada' : 'o Mercado foi fechado', false);
     if (!socket || socket.readyState !== 1) return stop('a conta desconectou do jogo', false);
     job.waiting = p;
     job.sentAt = Date.now();
@@ -393,7 +512,7 @@
     job.waiting = null;
     job.pages.set(p, page.linhas);
     if (page.total) job.total = page.total;
-    if (!page.linhas.length || overPrice(page.linhas)) return finish(true);
+    if (!page.linhas.length || overPrice(page.linhas) || (job.sales && !page.more)) return finish(true);
     next();
   }
 
@@ -405,9 +524,10 @@
 
   // Volta a tela para a página em que a pessoa estava, se a cópia folheou e ela não mexeu no Mercado.
   function restorePage(state) {
-    if (state.lastPage === state.originalPage || !marketOpen() || socket?.readyState !== 1) return;
+    if (state.lastPage === state.originalPage || !sourceOpen(state.sales) || socket?.readyState !== 1) return;
     setTimeout(() => {
-      if (marketOpen() && current?.request === state.request) sendOwn('restore', state.request);
+      if (sourceOpen(state.sales) && sourceFilter(state.sales)?.request === state.request
+        && jobs.get(state.sales)?.state !== 'running') sendOwn('restore', state.request);
     }, Math.max(0, lastOwnAt + PAGE_GAP_MS - Date.now()));
   }
 
@@ -432,7 +552,8 @@
   }
 
   // `take`: o deck vai gravar o texto agora; depois disso a cópia fica como entregue.
-  function marketStatus(take) {
+  function marketStatus(take, sales = false) {
+    const job = jobs.get(sales);
     if (!job) return { state: 'idle' };
     const status = {
       state: job.state,
@@ -448,8 +569,8 @@
     return status;
   }
 
-  function marketCancel() {
-    if (job?.state !== 'running') return { ok: false };
+  function marketCancel(sales = false) {
+    if (job?.state !== 'running' || job.sales !== sales) return { ok: false };
     clearTimeout(job.timer);
     job.state = 'cancelled';
     job.waiting = null;
@@ -489,6 +610,9 @@
             return Reflect.apply(originalSend, this, arguments);
           };
           ws.addEventListener('message', (event) => receive(ws, event.data));
+          ws.addEventListener('close', () => {
+            if (ws === socket) finishPvp({ error: 'A conta desconectou. Tente novamente.' });
+          });
         }
       } catch { }
       return ws;

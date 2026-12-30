@@ -298,8 +298,17 @@ pub fn account_menu(app: AppHandle, window: Window, id: Uuid) -> Result<(), Stri
                 )?,
                 &entry("power", if account.off { "Ligar esta conta" } else { "Desligar esta conta (fica no deck, sem rodar nada)" }, true)?,
                 &PredefinedMenuItem::separator(&app)?,
-                &entry("copyteam", "Copiar time para o ChatGPT", !account.off)?,
+                &Submenu::with_items(
+                    &app,
+                    "Copiar time para o ChatGPT",
+                    !account.off,
+                    &[
+                        &entry("copyteam", "Copiar time ativo", !account.off)?,
+                        &entry("copypvp", "Copiar time PvP", !account.off)?,
+                    ],
+                )?,
                 &entry("copymarket", "Copiar Mercado para o ChatGPT…", !account.off)?,
+                &entry("copysales", "Copiar Tabela de preços para o ChatGPT…", !account.off)?,
                 &PredefinedMenuItem::separator(&app)?,
                 &swap_submenu()?,
                 &PredefinedMenuItem::separator(&app)?,
@@ -359,8 +368,10 @@ pub fn dispatch(app: &AppHandle, action: &str) {
                 "autohuntpanel" => automation::open_auto_hunt(app, id),
                 "autoprey" => crate::autoprey::toggle(app, id),
                 "autopreypanel" => crate::autoprey::open(app, id),
-                "copyteam" => crate::export::copy_team(app, id),
-                "copymarket" => crate::export::open_market(app, id),
+                "copyteam" => crate::export::copy_team(app, id, crate::export::Team::Active),
+                "copypvp" => crate::export::copy_team(app, id, crate::export::Team::Pvp),
+                "copymarket" => crate::export::open_market(app, id, crate::export::Market::Listings),
+                "copysales" => crate::export::open_market(app, id, crate::export::Market::Sales),
                 "remove" => accounts::confirm_remove(app, id),
                 _ => {}
             }

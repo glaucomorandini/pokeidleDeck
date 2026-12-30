@@ -137,11 +137,16 @@ teto em ouro e/ou em gemas, uma quantidade (ou sem limite) e a conta que compra.
 
 ### Copiar para o ChatGPT
 
-No menu **⋯** de cada conta, dois itens copiam para a área de transferência um texto pronto para colar no ChatGPT (ou
+No menu **⋯** de cada conta, três itens copiam para a área de transferência um texto pronto para colar no ChatGPT (ou
 em outro assistente). O texto tem uma tabela, com uma linha por pokémon (nível, potência, qualidade, nota, IVs, stats,
 poder e TMs), e, no fim, as regras de cálculo do jogo.
 
-- **Copiar time para o ChatGPT:** os pokémon do time, na ordem dos slots.
+- **Copiar time para o ChatGPT** abre um submenu com duas opções.
+  - **Copiar time ativo** copia os pokémon na ordem dos slots, usando os dados já recebidos.
+  - **Copiar time PvP** consulta a equipe em uso naquele momento e copia os pokémon na ordem do PvP, mesmo com
+    o rodízio ligado. Não precisa abrir o painel PvP. A cópia usa os atributos das fichas e não muda a formação.
+    Se a equipe estiver vazia, faltar alguma ficha ou o jogo não responder em 8 segundos, o Deck avisa e mantém
+    o conteúdo anterior da área de transferência.
 - **Copiar Mercado para o ChatGPT…:** abre uma janelinha. Antes, abra no jogo a lista de anúncios de pokémon do
   Mercado, com o filtro que quiser. Na janelinha, escolha o que copiar:
   - **Só a página aberta no jogo:** copia o que a tela já mostra, sem pedir nada ao jogo.
@@ -149,10 +154,15 @@ poder e TMs), e, no fim, as regras de cálculo do jogo.
     e no fim volta para a página em que você estava.
   - **Até o preço X:** com o filtro em ouro ou em gemas, folheia e copia só os anúncios de até X. Na ordem do mais
     barato, para na primeira página que passa de X.
+- **Copiar Tabela de preços para o ChatGPT…** copia as vendas concluídas de todos os jogadores. No Mercado do jogo,
+  abra **Tabela de preços**, selecione **Pokémon** e aplique os filtros desejados. Escolha a página aberta, as primeiras
+  páginas (até 20) ou um valor máximo em uma moeda, como na cópia do Mercado. Cada venda ocupa uma linha com
+  data e hora local, valor pago, moeda e atributos da ficha na venda. O mesmo Pokémon pode aparecer em várias vendas.
+  Campos indisponíveis aparecem como `—`.
 
-Se você mexer no Mercado no meio da cópia, ela para e copia só o que já leu, avisando no texto. Tudo fica no seu
-computador: o deck lê o que o jogo já mandou para a página, sem a ponte MCP. O texto não leva seu nick, seu ouro, o
-vendedor nem os ids dos anúncios.
+Se você mudar o filtro ou a página durante a cópia, ela para e copia só o que já leu, avisando no texto. O Deck monta o
+texto no seu computador, sem usar a ponte MCP nem enviar nada ao ChatGPT. O texto não leva seu nick, seu ouro,
+os nomes de compradores e vendedores nem os ids dos anúncios.
 
 ## Instalar no Arch Linux
 

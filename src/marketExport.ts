@@ -13,7 +13,7 @@ type PageInfo = {
   order: string | null;
   state: string;
 };
-type Info = { name: string; page: PageInfo | { error: string } };
+type Info = { name: string; sales: boolean; page: PageInfo | { error: string } };
 type Status = {
   state: string;
   page?: number;
@@ -26,7 +26,8 @@ type Status = {
 };
 
 const MAX_PAGES = 20;
-const STORE = "deck.marketExport";
+let sales = false;
+const storeKey = () => sales ? "deck.salesExport" : "deck.marketExport";
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const n = (value: number) => Math.round(value).toLocaleString("pt-BR");
 const currencyName = (c: string | null) => (c === "orb" ? "gemas" : c === "gold" ? "ouro" : "ouro ou gemas");
@@ -45,6 +46,7 @@ const radios = [...document.querySelectorAll<HTMLInputElement>('input[name="mode
 let info: PageInfo | null = null;
 let infoError = "Ligue a conta e entre no jogo.";
 let polling = false;
+let restored = false;
 
 const mode = (): Mode => (radios.find((r) => r.checked)?.value as Mode) ?? "current";
 const price = () => Number(priceInput.value.replace(/\D/g, "")) || 0;
@@ -54,7 +56,7 @@ const pages = () => Math.round(Number(pagesInput.value)) || 0;
 function restore() {
   let saved: { mode?: Mode; pages?: number; price?: number } = {};
   try {
-    saved = JSON.parse(localStorage.getItem(STORE) ?? "{}");
+    saved = JSON.parse(localStorage.getItem(storeKey()) ?? "{}");
   } catch {}
   for (const r of radios) r.checked = r.value === (saved.mode ?? "current");
   pagesInput.value = String(saved.pages ?? 3);
@@ -62,7 +64,7 @@ function restore() {
 }
 
 function save() {
-  localStorage.setItem(STORE, JSON.stringify({ mode: mode(), pages: pages(), price: price() }));
+  localStorage.setItem(storeKey(), JSON.stringify({ mode: mode(), pages: pages(), price: price() }));
 }
 
 function setBanner(kind: "ok" | "warn" | "", title: string, text: string) {
@@ -84,6 +86,12 @@ function render() {
 
   if (!info) {
     setBanner("warn", "Conta indisponível", infoError);
+  } else if (sales && !info.open) {
+    setBanner("warn", "Tabela de preços fechada", "No Mercado, abra a Tabela de preços e selecione Pokémon.");
+  } else if (sales && !info.ready) {
+    setBanner("warn", "Aguardando vendas de Pokémon", "Selecione Pokémon na Tabela de preços e espere o filtro carregar.");
+  } else if (sales) {
+    setBanner("ok", `Vendas do servidor · página ${info.page}`, info.filter ?? "");
   } else if (!info.open) {
     setBanner("warn", "Mercado fechado", "Abra o Mercado de pokémon nesta conta, com o filtro que quiser.");
   } else if (!info.ready) {
@@ -94,16 +102,18 @@ function render() {
   }
 
   const m = mode();
-  if (m === "current") modeHint.textContent = "Não pede nada ao jogo: copia o que a tela já mostra.";
+  if (m === "current") modeHint.textContent = sales
+    ? "Copia as vendas desta página com data, hora, valor pago, moeda e atributos do Pokémon."
+    : "Não pede nada ao jogo: copia o que a tela já mostra.";
   else if (m === "pages") {
     modeHint.textContent = `Folheia o filtro do jogo, uma página a cada 3 s, e volta para a página em que você estava. De 1 a ${MAX_PAGES}.`;
   } else {
     const order = info?.order === "baratos"
       ? "Na ordem do mais barato, para na primeira página que passa do preço."
       : `Fora da ordem do mais barato, lê até ${MAX_PAGES} páginas.`;
-    modeHint.textContent = `${order} Copia só os anúncios de até ${price() ? n(price()) : "X"} ${currencyName(info?.currency ?? null)}.`;
+    modeHint.textContent = `${order} Copia só ${sales ? "as vendas" : "os anúncios"} de até ${price() ? n(price()) : "X"} ${currencyName(info?.currency ?? null)}.`;
   }
-  if (priceDisabled) modeHint.textContent += ' "Até o preço" pede o filtro do Mercado em ouro ou em gemas.';
+  if (priceDisabled) modeHint.textContent += ' Para usar “Até o preço”, escolha uma moeda no jogo.';
   copyButton.disabled = busy || !info?.ready;
   cancelButton.hidden = !busy;
 }
@@ -111,7 +121,12 @@ function render() {
 async function load() {
   try {
     const result = await invoke<Info>("market_export_info");
-    document.title = `Copiar Mercado · ${result.name}`;
+    sales = result.sales;
+    if (!restored) {
+      restore();
+      restored = true;
+    }
+    document.title = `Copiar ${sales ? "Tabela de preços" : "Mercado"} · ${result.name}`;
     info = "error" in result.page ? null : result.page;
     if ("error" in result.page) infoError = `${result.page.error[0].toUpperCase()}${result.page.error.slice(1)}.`;
   } catch (e) {
@@ -140,7 +155,9 @@ async function poll() {
   }
   polling = false;
   if (status.state === "done" && status.copied) {
-    statusLine.textContent = `Copiado: ${status.count ?? 0} pokémon. É só colar no ChatGPT.${status.note ? `\n${status.note}.` : ""}`;
+    const count = status.count ?? 0;
+    const result = sales ? (count === 1 ? "1 venda copiada" : `${count} vendas copiadas`) : `Copiado: ${count} pokémon`;
+    statusLine.textContent = `${result}. É só colar no ChatGPT.${status.note ? `\n${status.note}.` : ""}`;
   } else if (status.copyError) {
     statusLine.textContent = `O texto ficou pronto, mas não deu para copiar: ${status.copyError}`;
   } else if (status.state === "cancelled") {
@@ -184,7 +201,6 @@ priceInput.addEventListener("blur", () => {
   priceInput.value = price() ? n(price()) : "";
 });
 
-restore();
 load();
 // O filtro muda na tela do jogo: a janela acompanha enquanto não está copiando.
 setInterval(() => {

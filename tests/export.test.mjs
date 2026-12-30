@@ -12,6 +12,7 @@ const FILTER = {
   soTmAoe: false, semOutland: false, nivelMin: "100", nivelMax: "", notaMin: "", notaMax: "", precoMin: "", precoMax: "",
   pagina: 0, especieId: 0,
 };
+const SALES = { t: "market.historicoGlobal", pagina: 0, seq: 4, tipo: "pokemon", busca: "vespi", soShiny: 1, elemento: "BUG" };
 
 const pokemon = (id, extra = {}) => ({
   id, nome: `Poke${id}`, speciesId: id, level: 150, potencia: 3, quality: 1.05, shiny: false, tipos: ["FIRE"],
@@ -24,24 +25,38 @@ const listing = (id, preco, extra = {}) => ({
   vendedorId: 777, ficha: { ...pokemon(id), nota: 6.25 }, ...extra,
 });
 
+const sale = (bruto, extra = {}) => ({
+  tipo: "pokemon", em: new Date(2026, 11, 30, 12, 29).getTime(), moeda: "orb", bruto, anterior: 9408,
+  vendedor: "VendedorSecreto", comprador: "CompradorSecreto", pokemonId: 1234567,
+  ficha: pokemon(4, { nome: "Vespiquen", shiny: true, level: 2133 }), ...extra,
+});
+
 function game({ open = true, bridge = false } = {}) {
   const timers = [];
   const sent = [];
-  const state = { open };
+  const state = { open, sales: false };
+  const history = {
+    classList: { contains: (name) => name === "cm-hist-global" },
+    querySelector: (selector) => selector.includes('data-idx="0"') ? { textContent: "N 6,332" } : null,
+  };
   class FakeSocket {
     constructor(url) {
       this.url = url;
       this.readyState = 1;
-      this.listeners = [];
+      this.listeners = { message: [], close: [] };
     }
     addEventListener(type, listener) {
-      if (type === "message") this.listeners.push(listener);
+      this.listeners[type]?.push(listener);
     }
     send(data) {
       sent.push(JSON.parse(data));
     }
     emit(message) {
-      for (const listener of this.listeners) listener({ data: JSON.stringify(message) });
+      for (const listener of this.listeners.message) listener({ data: JSON.stringify(message) });
+    }
+    close() {
+      this.readyState = 3;
+      for (const listener of this.listeners.close) listener();
     }
   }
   const page = {
@@ -56,14 +71,15 @@ function game({ open = true, bridge = false } = {}) {
     clearTimeout: (timer) => {
       if (timer) timer.done = true;
     },
-    document: { getElementById: (id) => (id === "cm-lista" && state.open ? {} : null) },
+    document: { getElementById: (id) => id === "cm-hist-corpo" && state.sales ? history : id === "cm-lista" && state.open ? {} : null },
   };
   page.window = page;
   page.top = page;
   if (bridge) page.__deckMarket = {}; // a ponte do MCP ligada (o market.js na página)
   vm.createContext(page);
   vm.runInContext(SOURCE, page);
-  const socket = new page.WebSocket("wss://pokeidle.io/ws");
+  const connect = () => new page.WebSocket("wss://pokeidle.io/ws");
+  const socket = connect();
   socket.emit({
     t: "welcome",
     multShinyStats: 3,
@@ -75,7 +91,7 @@ function game({ open = true, bridge = false } = {}) {
   };
   // Roda o próximo timer pendente (o próximo pedido de página, a volta à página, o fim do toast).
   const tick = async () => {
-    const timer = timers.find((t) => !t.done);
+    const timer = timers.filter((t) => !t.done).sort((a, b) => a.ms - b.ms)[0];
     if (!timer) return null;
     timer.done = true;
     timer.f();
@@ -86,10 +102,14 @@ function game({ open = true, bridge = false } = {}) {
   const screen = (request) => socket.send(JSON.stringify(request));
   const respond = (request, linhas, { total = 100, porPagina = 2 } = {}) =>
     socket.emit({ t: "market", aba: "vitrine", ordem: request.ordem, moeda: request.moeda, pagina: request.pagina, porPagina, total, linhas });
+  const salesPage = async ({ seq, pagina }, linhas, temMais = false) => {
+    socket.emit({ t: "market", aba: "historicoGlobal", seq, pagina, linhas, temMais });
+    await tick();
+  };
   const deck = page.__deckExport;
   // O que o deck vê: o valor passa por JSON, como no `call_async`.
   const call = async (f) => JSON.parse(JSON.stringify(await f()));
-  return { deck, call, socket, sent, state, tick, flush, screen, respond, timers };
+  return { deck, call, connect, socket, sent, state, tick, flush, screen, respond, salesPage, timers };
 }
 
 test("o time sai do estado remontado, na ordem do slot, sem nada da conta", async () => {
@@ -102,7 +122,9 @@ test("o time sai do estado remontado, na ordem do slot, sem nada da conta", asyn
     t: "estado",
     estado: { pkMud: [pokemon(4, { slot: 2, apelido: "Chef|ão" })], pkParcial: [{ id: 1, level: 200 }], pkFora: [2] },
   });
-  const { text, count } = await g.call(() => g.deck.team());
+  const { text, count } = await g.call(() => g.deck.team("active"));
+  assert.match(text, /^# Meu time ativo no PokeIdle/);
+  assert.deepEqual(g.sent, []);
   assert.equal(count, 2);
   const rows = text.split("\n").filter((l) => /^\| \d/.test(l));
   assert.equal(rows.length, 2);
@@ -119,6 +141,188 @@ test("sem pokémon no time, avisa", async () => {
   const g = game();
   const result = await g.call(() => g.deck.team());
   assert.match(result.error, /time/);
+});
+
+test("PvP consulta a equipe em uso a cada cópia e respeita a ordem dela, mesmo fora dos slots ativos", async () => {
+  const g = game();
+  g.socket.emit({ t: "estado", estado: { pokemons: [
+    pokemon(1, { slot: 0 }), pokemon(2, { slot: 3 }), pokemon(3),
+  ] } });
+  g.socket.emit({ t: "pvp", time: [1] });
+  const first = g.call(() => g.deck.team("pvp"));
+  assert.deepEqual(g.sent, [{ t: "pvp.info" }]);
+  g.socket.emit({ t: "pvp", emUso: 1, formacoes: [{ slot: 1, ids: [1] }] });
+  g.socket.emit({ t: "estado", estado: { pkParcial: [{ id: 3, level: 201 }] } });
+  g.socket.emit({ t: "pvp", time: [3, 2], rank: "Secreto" });
+  const { text, count } = await first;
+  assert.equal(count, 2);
+  assert.match(text, /^# Meu time PvP no PokeIdle/);
+  assert.match(text, /^\| 1 \| Poke3 .*\| 201 \|.*\n\| 2 \| Poke2 \|/m);
+  assert.match(text, /## Como o jogo calcula/);
+  assert.doesNotMatch(text, /Poke1|Secreto|123456789/);
+  const second = g.call(() => g.deck.team("pvp"));
+  g.socket.emit({ t: "pvp", time: [1] });
+  assert.match((await second).text, /^\| 1 \| Poke1 \|/m);
+  const active = await g.call(() => g.deck.team("active"));
+  assert.match(active.text, /^\| 4 \| Poke2 \|/m);
+  assert.doesNotMatch(active.text, /Poke3/);
+  assert.deepEqual(g.sent, [{ t: "pvp.info" }, { t: "pvp.info" }]);
+  assert.equal(await g.tick(), null);
+});
+
+test("PvP vazio ou com dados inconsistentes não entrega texto parcial nem substitui pelo ativo", async () => {
+  const g = game();
+  g.socket.emit({ t: "estado", estado: { pokemons: [pokemon(1, { slot: 0 })] } });
+  for (const time of [[], null, [1, 99], [1, 1], "1"]) {
+    const copy = g.call(() => g.deck.team("pvp"));
+    g.socket.emit({ t: "pvp", time });
+    const result = await copy;
+    assert.match(result.error, /PvP/);
+    assert.equal(result.text, undefined);
+  }
+});
+
+test("PvP limita a uma consulta por conta e libera nova tentativa após 8 s ou recusa", async () => {
+  const a = game();
+  const b = game();
+  b.socket.emit({ t: "estado", estado: { pokemons: [pokemon(7)] } });
+  const first = a.call(() => a.deck.team("pvp"));
+  assert.match((await a.deck.team("pvp")).error, /andamento/);
+  assert.equal(a.sent.length, 1);
+  const other = b.call(() => b.deck.team("pvp"));
+  b.socket.emit({ t: "pvp", time: [7] });
+  assert.match((await other).text, /Poke7/);
+  a.socket.emit({ t: "erro", chave: "market.falhou" });
+  assert.equal((await a.tick()).ms, 8000);
+  assert.match((await first).error, /demorou/);
+  const retry = a.call(() => a.deck.team("pvp"));
+  a.socket.emit({ t: "erro", chave: "pvp.falhou" });
+  assert.match((await retry).error, /recusou/);
+  assert.equal(await a.tick(), null);
+});
+
+test("PvP descarta a consulta na reconexão e ignora o socket antigo", async () => {
+  const g = game();
+  const first = g.call(() => g.deck.team("pvp"));
+  const next = g.connect();
+  next.emit({ t: "welcome", estado: { cheio: true, pokemons: [pokemon(8)] } });
+  assert.match((await first).error, /reconectou/);
+  const retry = g.call(() => g.deck.team("pvp"));
+  g.socket.emit({ t: "pvp", time: [] });
+  g.socket.close();
+  next.emit({ t: "pvp", time: [8] });
+  assert.match((await retry).text, /Poke8/);
+  const last = g.call(() => g.deck.team("pvp"));
+  next.close();
+  assert.match((await last).error, /desconectou/);
+  assert.match((await g.deck.team("pvp")).error, /reconectar/);
+  assert.equal(await g.tick(), null);
+});
+
+test("Tabela de preços: data e hora da venda, valor bruto, moeda e ficha, sem nomes de jogadores nem ids", async () => {
+  const g = game();
+  g.screen(FILTER);
+  g.respond(FILTER, [listing(1, 150)]);
+  g.state.sales = true;
+  g.screen(SALES);
+  await g.salesPage(SALES, [sale(1750), sale(8999, { moeda: "gold" }), { tipo: "item", descricao: "Poção" }]);
+  assert.equal(g.deck.marketInfo(true).ready, true);
+  assert.equal(g.deck.marketInfo().total, 100);
+  assert.match(g.deck.marketStart({ mode: "price", maxPrice: 1500 }, true).error, /moeda|ouro/);
+  assert.equal(g.deck.marketStart({ mode: "current" }, true).ok, true);
+  await g.flush();
+  assert.equal(g.deck.marketStatus(true).state, "idle");
+  const { text, count } = g.deck.marketStatus(true, true);
+  assert.equal(count, 2);
+  assert.match(text, /Tabela de preços.*2 vendas/);
+  assert.match(text, /vespi.*BUG.*só shiny/);
+  assert.match(text, /Valor pago \| Moeda \| Data e hora da venda/);
+  assert.match(text, /Vespiquen.*sim.*2,133.*6\.332.*900\/800\/700\/600\/500\/400.*1,750 \| gemas \| 30\/12\/2026, 12:29/);
+  assert.match(text, /8,999 \| ouro/);
+  assert.doesNotMatch(text, /Secreto|1234567|9,408|Expira em|Poção/);
+  assert.deepEqual(g.sent, [FILTER, SALES]);
+});
+
+test("Tabela de preços: folheia com o filtro original até temMais acabar, depois volta à página inicial", async () => {
+  const g = game();
+  g.state.sales = true;
+  const filter = { ...SALES, pagina: 1, soP5: 1, ordem: "nota" };
+  g.screen(filter);
+  await g.salesPage(filter, [sale(500)], true);
+  assert.equal(g.deck.marketStart({ mode: "pages", pages: 10 }, true).ok, true);
+  assert.equal(g.deck.marketCancel().ok, false);
+  await g.tick();
+  assert.deepEqual(g.sent.at(-1), { ...filter, pagina: 0 });
+  await g.salesPage(g.sent.at(-1), [sale(300)], true);
+  assert.ok((await g.tick()).ms > 2000);
+  assert.deepEqual(g.sent.at(-1), { ...filter, pagina: 2 });
+  await g.salesPage(g.sent.at(-1), [sale(600)]);
+  const status = g.deck.marketStatus(true, true);
+  assert.equal(status.count, 3);
+  assert.match(status.text, /300 \| gemas.*\n.*500 \| gemas.*\n.*600 \| gemas/);
+  await g.tick();
+  assert.deepEqual(g.sent.at(-1), filter);
+  assert.equal(await g.tick(), null);
+});
+
+test("Tabela de preços: filtra o valor pago na moeda escolhida e para ao superar o teto em ordem crescente", async () => {
+  const g = game();
+  g.state.sales = true;
+  const filter = { ...SALES, moeda: "orb", ordem: "baratos" };
+  g.screen(filter);
+  await g.salesPage(filter, [sale(800), sale(100, { moeda: "gold" })], true);
+  g.deck.marketStart({ mode: "price", maxPrice: 1750 }, true);
+  await g.tick();
+  await g.salesPage(g.sent.at(-1), [sale(1750), sale(5000)], true);
+  const { text, count } = g.deck.marketStatus(true, true);
+  assert.equal(count, 2);
+  assert.doesNotMatch(text, /100 \| ouro|5,000 \| gemas/);
+  await g.tick();
+  assert.deepEqual(g.sent.at(-1), filter);
+});
+
+test("Tabela de preços: ignora históricos pessoais, filtros antigos e outras abas", async () => {
+  const g = game();
+  g.state.sales = true;
+  g.screen({ ...SALES, tipo: "item" });
+  assert.equal(g.deck.marketStart({ mode: "current" }, true).ok, undefined);
+  g.screen(SALES);
+  g.socket.emit({ t: "market", aba: "historico", seq: SALES.seq, linhas: [sale(999)] });
+  g.socket.emit({ t: "market", aba: "historicoGlobal", seq: SALES.seq - 1, linhas: [sale(999)] });
+  assert.equal(await g.tick(), null);
+  assert.equal(g.deck.marketInfo(true).ready, false);
+  await g.salesPage(SALES, [sale(800)], true);
+  assert.equal(g.deck.marketStart({ mode: "pages", pages: 5 }, true).ok, true);
+  await g.tick();
+  g.screen({ ...SALES, seq: 5, busca: "outro" });
+  await g.flush();
+  const result = g.deck.marketStatus(true, true);
+  assert.match(result.note, /mudou/);
+  assert.equal(result.count, 1);
+  assert.equal(await g.tick(), null);
+  g.state.sales = false;
+  assert.equal(g.deck.marketInfo(true).open, false);
+});
+
+test("Tabela de preços e Mercado entregam o texto só à própria janela mesmo com cópias em sequência", async () => {
+  const g = game();
+  g.screen(FILTER);
+  g.respond(FILTER, [listing(1, 600)]);
+  g.state.sales = true;
+  const byCode = { ...SALES, busca: "#1234567" };
+  g.screen(byCode);
+  await g.salesPage(byCode, [sale(800, { ficha: null, descricao: "Espécie sem ficha", em: null })]);
+  g.deck.marketStart({ mode: "current" }, true);
+  await g.flush();
+  g.deck.marketStart({ mode: "current" });
+  await g.flush();
+  const sales = g.deck.marketStatus(true, true).text;
+  assert.match(sales, /1 venda de Pokémon/);
+  assert.match(sales, /Espécie sem ficha.*800 \| gemas \| —/);
+  assert.doesNotMatch(sales, /1234567|Expira em/);
+  const market = g.deck.marketStatus(true).text;
+  assert.match(market, /Poke1.*600 \| ouro/);
+  assert.doesNotMatch(market, /Espécie sem ficha|Valor pago/);
 });
 
 test("página atual: copia a resposta que a tela já tem, sem pedir nada", async () => {
